@@ -6,6 +6,7 @@ import {
   BookOpen, Users, TrendingUp, Layers, HelpCircle, Edit3
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { ConfirmDialog } from "../../components/ui";
 import "./AdminExams.css";
 
 const SESSIONS = ["2024-2025", "2023-2024", "2025-2026"];
@@ -16,6 +17,7 @@ const SEMESTERS = [
 ];
 
 export default function AdminExams({ currentUser, showToast }) {
+  const [confirmAction, setConfirmAction] = useState(null); // "process" | "publish" | null
   const [activeTab, setActiveTab] = useState("processing"); // processing, gazette, rules, corrections
 
   // Scope selectors
@@ -91,10 +93,7 @@ export default function AdminExams({ currentUser, showToast }) {
   // ----------------------------------------------------------------
   // 2. PROCESS SEMESTER RESULTS
   // ----------------------------------------------------------------
-  const handleProcessResults = async () => {
-    if (!window.confirm(`Initiate authoritative examination result calculation for ${branch} ${semester} (${session})? This applies the SVSU grading ordinance, grace policy, and carry-over evaluation.`)) {
-      return;
-    }
+  const executeProcessResults = async () => {
     setProcessingLoading(true);
     try {
       const res = await authApi.processSemesterResults({
@@ -104,6 +103,7 @@ export default function AdminExams({ currentUser, showToast }) {
       });
       setProcessResult(res.summary);
       showToast?.(res.message || "Semester results processed successfully.");
+      setConfirmAction(null);
       checkReadiness();
     } catch (err) {
       showToast?.(err.message || "Failed to compute semester results.", true);
@@ -112,13 +112,14 @@ export default function AdminExams({ currentUser, showToast }) {
     }
   };
 
+  const handleProcessResults = () => {
+    setConfirmAction("process");
+  };
+
   // ----------------------------------------------------------------
   // 3. PUBLISH & LOCK RESULTS
   // ----------------------------------------------------------------
-  const handlePublishResults = async () => {
-    if (!window.confirm(`WARNING: You are about to FORMALLY PUBLISH & LOCK examination results for ${branch} ${semester} (${session}).\n\nThis will declare results live for students and generate official Statement of Marks. Proceed?`)) {
-      return;
-    }
+  const executePublishResults = async () => {
     setPublishingLoading(true);
     try {
       const res = await authApi.publishSemesterResults({
@@ -127,12 +128,17 @@ export default function AdminExams({ currentUser, showToast }) {
         academicSession: session
       });
       showToast?.(res.message || "Results published and locked successfully.");
+      setConfirmAction(null);
       checkReadiness();
     } catch (err) {
       showToast?.(err.message || "Failed to publish examination results.", true);
     } finally {
       setPublishingLoading(false);
     }
+  };
+
+  const handlePublishResults = () => {
+    setConfirmAction("publish");
   };
 
   // ----------------------------------------------------------------
@@ -962,6 +968,20 @@ export default function AdminExams({ currentUser, showToast }) {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        title={confirmAction === "publish" ? "Publish & Lock Examination Results" : "Process Semester Results"}
+        message={
+          confirmAction === "publish"
+            ? `WARNING: You are about to FORMALLY PUBLISH & LOCK examination results for ${branch} ${semester} (${session}). This will declare results live for students and generate official Statement of Marks.`
+            : `Initiate authoritative examination result calculation for ${branch} ${semester} (${session})? This applies the SVSU grading ordinance, grace policy, and carry-over evaluation.`
+        }
+        confirmLabel={confirmAction === "publish" ? "Publish & Lock Results" : "Calculate Results"}
+        variant={confirmAction === "publish" ? "danger" : "primary"}
+        loading={processingLoading || publishingLoading}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => (confirmAction === "publish" ? executePublishResults() : executeProcessResults())}
+      />
     </div>
   );
 }

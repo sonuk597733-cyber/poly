@@ -1,176 +1,118 @@
-# CollegeOS — Digital Polytechnic College Management Platform
-**Institution:** Swami Vivekanand Subharti University / Subharti Polytechnic  
-**Stack:** React 19 · Vite · Three.js · Node.js · Express · MongoDB · Mongoose · JWT
+# CollegeOS — Polytechnic College Management System
+**Institution:** Subharti Polytechnic · Swami Vivekanand Subharti University  
+**Stack:** React 19 · Vite 8 · Three.js · Recharts · Node.js · Express · MongoDB & Mongoose · JWT · ImageKit · Tesseract.js
 
 ---
 
-## 1. System Architecture
+## 1. Project Overview
 
-```
+**CollegeOS** is a full-stack Polytechnic College Management System engineered for **Subharti Polytechnic** across 5 diploma engineering branches (**CSE, Mechanical, Electrical, Civil, ECE**), 3 academic years, and 6 semesters. It provides dedicated, role-isolated portals for **Students, Teachers, Coordinators, HODs, and the Principal** (plus Admin utilities), backed by a RESTful Node.js/Express API and MongoDB Atlas.
+
+---
+
+## 2. Core Features
+
+- **Authentication & Role-Based Access Control (RBAC):** JWT cookie + Bearer token authentication, `bcryptjs` password hashing, email OTP verification, password reset flow, and backend `protect` + `authorize(...)` enforcement.
+- **Student Management:** Student registration, profiles, branch/year/semester assignment, search & filtering, and public/staff directories.
+- **Attendance Management:** Daily college attendance and subject-session attendance, Present/Absent/Leave tracking, duplicate prevention, attendance percentage & monthly calendar reports.
+- **Examination & Sessional Management:** Exam schedules, three-sessional internal marks entry, external marks, multi-stage verification workflow (Teacher $\rightarrow$ Coordinator $\rightarrow$ HOD $\rightarrow$ Principal), result publication, and printable SVSU marksheet.
+- **Assignment Management:** Subject-wise assignments, deadlines, file attachments, student submissions, late submission status, and teacher grading with marks & feedback.
+- **Timetable Management:** Weekly branch & semester-wise timetables, classroom allocation, faculty availability, break-aware conflict detection, and Tesseract.js OCR timetable draft extraction.
+- **Digital Lectures & Study Notes:** Video lecture streaming (HTTP 206 range requests), chunked uploads, watch-progress tracking, and downloadable study notes.
+- **Leave Management & Notifications:** Student/staff leave applications, HOD/Principal approval workflow, notices, and read/unread notifications.
+- **UI/UX System:** Navy + Orange + White executive design system, dark/light theme support, collapsible sidebar, breadcrumbs, `⌘K` command search, global toast notifications, confirmation dialogs, and loading skeletons.
+
+---
+
+## 3. System Architecture
+
+```text
 CollegeOS/
-├── frontend/                     # React 19 + Vite Frontend SPA
-│   ├── public/                   # Static branding assets (SVSU crest, icons)
+├── frontend/                     # React 19 + Vite SPA
+│   ├── public/                   # Static branding assets (SVSU seal, campus photos, 404.html)
 │   ├── src/
-│   │   ├── components/           # AuthLayout, Campus3DCanvas, UI components
-│   │   ├── data/                 # Campus chapters & metadata
-│   │   ├── pages/                # Home, Login, Register, ForgotPassword, ResetPassword
-│   │   ├── services/             # authApi.js (centralized API client with credentials)
-│   │   ├── App.jsx               # Client router & session initialization
-│   │   └── main.jsx              # React DOM entry point
-│   ├── .env.example              # Frontend environment variables template
+│   │   ├── components/           # Navbar, DashboardLayout, ui/ (Toast, ConfirmDialog, Skeleton), attendance/, assignment/, timetable/
+│   │   ├── context/              # ThemeContext
+│   │   ├── pages/                # Home, Login, Register, Dashboard, Profile, student/, teacher/, coordinator/, hod/, principal/, admin/
+│   │   ├── services/             # authApi.js (centralized API client)
+│   │   └── utils/                # assetUrl.js, timetableConstants.js
 │   └── package.json
 │
-├── backend/                      # Production-Grade Express & MongoDB Backend
+├── backend/                      # Express & MongoDB REST API
 │   ├── src/
-│   │   ├── config/               # db.js (centralized MongoDB connection manager)
-│   │   ├── controllers/          # authController.js (register, login, me, logout, recovery)
-│   │   ├── middleware/           # authMiddleware, rateLimitMiddleware, errorMiddleware
-│   │   ├── models/               # User.js (Mongoose schema with bcrypt hashing)
-│   │   ├── routes/               # authRoutes.js
-│   │   ├── services/             # emailService.js (SMTP transporter + dev simulation)
-│   │   ├── utils/                # tokens.js, validators.js, seed.js
-│   │   ├── app.js                # Express app setup (Helmet, CORS, cookies, healthcheck)
-│   │   └── server.js             # Server entry point with graceful shutdown
-│   ├── tests/                    # Automated integration tests (node:test + supertest)
-│   ├── .env.example              # Backend environment variables template
+│   │   ├── config/               # db.js (MongoDB Atlas / local connection manager)
+│   │   ├── controllers/          # auth, profile, dashboard, academic, attendance, assignment, lecture, note, timetable, studentDirectory
+│   │   ├── middleware/           # authMiddleware (protect/authorize), rateLimitMiddleware, errorMiddleware, multer upload middlewares
+│   │   ├── models/               # 40 Mongoose schemas (User, StudentProfile, Attendance, ExamMark, Assignment, Timetable, etc.)
+│   │   ├── routes/               # 10 Express route modules mounted under /api
+│   │   ├── services/             # emailService, imageKitService, timetableConflictService, timetableOcrService
+│   │   └── utils/                # tokens, uploadPaths, seed.js
+│   ├── tests/                    # Automated API integration tests (node:test + supertest)
+│   ├── .env.example              # Safe environment template (no secrets)
 │   └── package.json
 │
-├── package.json                  # Root orchestration scripts
-├── .gitignore                    # Git exclusion rules
+├── render.yaml                   # Render backend deployment blueprint
 └── README.md
 ```
 
 ---
 
-## 2. Prerequisites
+## 4. Roles & Permissions
 
-- **Node.js:** v18.0.0 or higher (Tested on `v25.7.0`)
-- **MongoDB:** Local instance running on port `27017` or a MongoDB Atlas connection string.
+| Role | Dashboard & Scope | Backend Enforcement |
+| :--- | :--- | :--- |
+| **Student** | Own attendance, subject attendance, timetable, assignments, notes, lectures, published results, fees, leaves | Restricted to own `userId` and assigned branch/semester |
+| **Teacher** | Assigned classes, attendance register, assignments & grading, sessional marks entry, notes & lectures, leave requests | `authorize("teacher", ...)` on staff endpoints |
+| **Coordinator** | Timetable coordination & conflict checks, exam mark verification, academic calendar, rooms, approvals | `authorize("coordinator", ...)` on verification & scheduling |
+| **HOD** | Department students & faculty management, subjects, labs, attendance reports, marks approval, leave approvals | `authorize("hod", ...)` on department-level approvals |
+| **Principal** | Institution-wide KPIs, branch analytics, final result sanctioning, college notices, faculty/student oversight | `authorize("principal", ...)` on executive sanctioning |
 
 ---
 
-## 3. Quick Start & Setup
+## 5. Installation & Setup
 
-### Step 1: Install Dependencies
+### Prerequisites
+- **Node.js** v18+ (tested on Node v25)
+- **MongoDB** (local `127.0.0.1:27017` or MongoDB Atlas URI)
+
+### 1. Install Dependencies
 ```bash
-# Install backend dependencies
+cd backend && npm install
+cd ../frontend && npm install
+```
+
+### 2. Configure Environment Variables
+Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env`. Never commit `.env` files.
+
+### 3. Seed Demo Accounts (Optional for Demonstration)
+```bash
 cd backend
-npm install
-
-# Install frontend dependencies
-cd ../frontend
-npm install
-```
-
-### Step 2: Configure Environment Variables
-Copy the `.env.example` files to `.env` in both folders:
-
-**Backend (`backend/.env`):**
-```env
-PORT=5000
-NODE_ENV=development
-FRONTEND_URL=http://localhost:5173
-MONGODB_URI=mongodb://127.0.0.1:27017/collegeos
-JWT_SECRET=collegeos_svsu_local_dev_jwt_secret_polytechnic_2026
-JWT_EXPIRES_IN=7d
-EMAIL_FROM="CollegeOS Gateway <no-reply@subharti.org>"
-```
-
-**Frontend (`frontend/.env`):**
-```env
-VITE_API_BASE_URL=/api
-```
-
-### Step 3: Seed Initial Demo Credentials
-Populate MongoDB with pre-hashed demo accounts:
-```bash
-# From root or backend folder
 npm run seed
 ```
-This creates:
-- **Demo Student:** `student.demo@subharti.org` / `Student@123` (Role: `student`, Branch: `CSE`, 3rd Year)
-- **Demo Faculty:** `faculty.demo@subharti.org` / `Faculty@123` (Role: `teacher`, Dept: `Mechanical Engineering`)
+This seeds synthetic demo accounts (`student.demo@subharti.org`, `teacher.demo@subharti.org`, `coordinator.demo@subharti.org`, `hod.demo@subharti.org`, `principal.demo@subharti.org`) without overwriting existing records.
 
-### Step 4: Run Development Servers
-In two separate terminal sessions:
-
+### 4. Run Locally
 ```bash
-# Terminal 1: Backend Server (runs on http://localhost:5000)
-npm run dev:backend
+# Terminal 1 — Backend (http://localhost:5000)
+cd backend && npm run dev
 
-# Terminal 2: Frontend SPA (runs on http://localhost:5173)
-npm run dev:frontend
+# Terminal 2 — Frontend (http://localhost:5173)
+cd frontend && npm run dev
 ```
 
 ---
 
-## 4. API Endpoints
+## 6. Verification & Build Status
 
-| Method | Endpoint | Access | Description | Rate Limited |
-|---|---|---|---|:---:|
-| `GET` | `/api/health` | Public | System uptime & MongoDB connection health check | No |
-| `POST` | `/api/auth/register` | Public | Register new student or staff access request (bcrypt hashed) | Yes (25/15m) |
-| `POST` | `/api/auth/login` | Public | Authenticate user; returns safe profile + sets HTTP-only cookie | Yes (25/15m) |
-| `GET` | `/api/auth/me` | Protected | Returns safe profile of authenticated session | No |
-| `POST` | `/api/auth/logout` | Protected | Invalidate session and clear HTTP-only cookie | No |
-| `POST` | `/api/auth/forgot-password`| Public | Request 15-min password reset link (prevents user enumeration)| Yes (10/15m) |
-| `POST` | `/api/auth/reset-password` | Public | Set new password with valid cryptographic token | Yes (10/15m) |
+- **Frontend Lint (`npx oxlint --quiet`)**: Passed (0 errors after fixing `rules-of-hooks` in `TeachingAttendanceCalendar.jsx`, `Home.jsx`, and `StudentFeedback.jsx`).
+- **Frontend Production Build (`npm run build`)**: Passed (`2548` modules bundled cleanly into `frontend/dist`).
+- **Backend Syntax Check (`node --check`)**: Passed for `server.js`, `app.js`, and `timetableConflictService.js`.
+- **Backend Automated Tests (`npm test` in `backend/`)**: Require a running local MongoDB server at `mongodb://127.0.0.1:27017/collegeos_test` (not active in the sandboxed environment).
 
 ---
 
-## 5. Security & Role Architecture
+## 7. Known Limitations
 
-1. **Password Hashing:** Passwords are never stored in plaintext. They are salted and hashed using `bcryptjs` with work factor 10.
-2. **Cryptographic Reset Tokens:** Password reset tokens use 32 random bytes from `node:crypto`. Only the SHA-256 hash of the token is saved in MongoDB with a 15-minute expiration timestamp. Tokens cannot be reused.
-3. **Prevention of Public Role Escalation:** Public registration rejects any attempt to register an `admin` account. Staff roles (`teacher`, `coordinator`, `hod`, `principal`) are provisioned with status `pending_approval` and require administrative authorization before elevated privileges are granted.
-4. **Provisioning the First Administrator:**
-   To securely create an initial Administrator, run a direct script on the server environment without exposing a public API endpoint:
-   ```javascript
-   // Inside backend/src/utils/createAdmin.js (or CLI command)
-   const hash = await User.hashPassword(process.env.INITIAL_ADMIN_PASSWORD);
-   await User.create({
-     fullName: "Dean of Academic Affairs",
-     email: "admin.dean@subharti.org",
-     passwordHash: hash,
-     role: "admin",
-     status: "active"
-   });
-   ```
-5. **Session Cookies & JWT:** Tokens are issued with a 7-day expiration and stored in HTTP-only, secure, `SameSite=Lax` cookies, with matching `Authorization: Bearer <token>` support for cross-origin setups.
-6. **Centralized Error Sanitization:** Mongoose validation errors, duplicate key violations (`E11000`), and JWT errors are handled centrally, never exposing database internals or stack traces in production.
-
----
-
-## 6. Automated Testing & Verification
-
-Run the automated backend test suite:
-```bash
-npm test
-```
-
-### Test Coverage (`16/16 Passed`):
-- `GET /api/health` returns HTTP 200 and reports live MongoDB connection status.
-- `POST /api/auth/register` successfully creates records in MongoDB with bcrypt hashes and safe JSON serialization.
-- Duplicate email registration returns HTTP 409 Conflict.
-- Invalid registration payloads return HTTP 400 with specific field errors.
-- Privileged `admin` role escalation via public registration is blocked with HTTP 400.
-- `POST /api/auth/login` verifies bcrypt credentials and sets HTTP-only cookies.
-- Incorrect credentials return generic HTTP 401 without revealing account existence.
-- `GET /api/auth/me` rejects unauthenticated requests and permits valid JWT/cookies.
-- `POST /api/auth/logout` invalidates session cookie.
-- `POST /api/auth/forgot-password` returns generic HTTP 200 for both registered and ghost accounts.
-- `POST /api/auth/reset-password` rejects invalid tokens, accepts valid tokens, updates password hashes, and blocks token reuse.
-
----
-
-## 7. Frontend Verification
-
-Run static code analysis and production bundling:
-```bash
-# Static analysis with oxlint
-npm run lint
-
-# Production compilation with Vite
-npm run build
-```
-Result: Bundled cleanly in 2.09s (`dist/assets/index-*.js`).
+- **Ephemeral Local Uploads on Free PaaS:** While profile avatars, covers, and student documents upload to **ImageKit** cloud CDN, lecture videos, notes, and assignment files use local disk (`uploads/`) unless a Render Persistent Disk or cloud object storage is attached.
+- **Simulated / Placeholder Modules:** Public fee payment (`POST /api/academic/fees/pay`) records simulated fee transactions without a live payment gateway; real-time WebSocket chat (`Socket.IO`) is not implemented.
+- **Static GitHub Pages Frontend:** GitHub Pages hosts static frontend assets only; live API calls require deploying the Node/Express backend (e.g. via `render.yaml`) and setting `VITE_API_BASE_URL`.

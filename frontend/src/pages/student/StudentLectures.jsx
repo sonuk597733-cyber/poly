@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
 import { useTheme } from "../../context/ThemeContext";
+import { ConfirmDialog } from "../../components/ui";
 import "./StudentLectures.css";
 
 /* ==========================================================================
@@ -487,6 +488,7 @@ function AdvancedVideoPlayer({
   const [upNextCountdown, setUpNextCountdown] = useState(null);
   const [noteSavedFeedback, setNoteSavedFeedback] = useState(false);
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [clearNotesOpen, setClearNotesOpen] = useState(false);
   const [personalNotes, setPersonalNotes] = useState(() => {
     try { return localStorage.getItem(noteStorageKey) || ""; } catch { return ""; }
   });
@@ -787,10 +789,14 @@ function AdvancedVideoPlayer({
 
   const clearNotes = () => {
     if (!personalNotes) return;
-    if (window.confirm("Clear all notes for this lecture?")) {
-      setPersonalNotes("");
-      persistNotes("");
-    }
+    setClearNotesOpen(true);
+  };
+
+  const executeClearNotes = () => {
+    setPersonalNotes("");
+    persistNotes("");
+    setClearNotesOpen(false);
+    notify?.("Notes cleared.", "info");
   };
 
   const noteStamps = useMemo(() => {
@@ -1418,6 +1424,16 @@ function AdvancedVideoPlayer({
             </div>
           </div>
         )}
+
+        <ConfirmDialog
+          open={clearNotesOpen}
+          title="Clear Lecture Notes"
+          message="Clear all personal notes saved for this lecture? This cannot be undone."
+          confirmLabel="Clear Notes"
+          variant="danger"
+          onCancel={() => setClearNotesOpen(false)}
+          onConfirm={executeClearNotes}
+        />
       </div>
     </div>
   );

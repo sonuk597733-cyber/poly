@@ -35,6 +35,7 @@ import {
   CalendarCheck
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { ConfirmDialog } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODTeachers.css";
 
@@ -50,6 +51,8 @@ const DAYS_OF_WEEK = [
 ];
 
 export default function HODTeachers({ currentUser, onNavigate, showToast }) {
+  const [unassignConfirm, setUnassignConfirm] = useState(null);
+  const [unassignLoading, setUnassignLoading] = useState(false);
   const deptBranch = currentUser?.department || "CSE";
 
   // State: Faculty list & pagination
@@ -340,15 +343,10 @@ export default function HODTeachers({ currentUser, onNavigate, showToast }) {
   };
 
   // Unassign Slot
-  const handleUnassignSlot = async (timetableId, slotId, subjectName) => {
-    if (
-      !window.confirm(
-        `Are you sure you want to unassign ${selectedTeacher?.name} from "${subjectName}"?`
-      )
-    ) {
-      return;
-    }
-
+  const executeUnassignSlot = async () => {
+    if (!unassignConfirm) return;
+    const { timetableId, slotId } = unassignConfirm;
+    setUnassignLoading(true);
     try {
       const res = await authApi.unassignTeacherSlot(
         selectedTeacher.id || selectedTeacher.profileId,
@@ -356,13 +354,20 @@ export default function HODTeachers({ currentUser, onNavigate, showToast }) {
       );
       if (res?.success) {
         showToast?.(res.message || "Teaching slot unassigned.");
+        setUnassignConfirm(null);
         fetchDeepDetails(selectedTeacher.id || selectedTeacher.profileId);
         loadStats();
         loadFaculty();
       }
     } catch (err) {
       showToast?.(err.message || "Failed to unassign teaching slot.", true);
+    } finally {
+      setUnassignLoading(false);
     }
+  };
+
+  const handleUnassignSlot = (timetableId, slotId, subjectName) => {
+    setUnassignConfirm({ timetableId, slotId, subjectName });
   };
 
   // Leave sanction decision
@@ -2534,6 +2539,20 @@ ${(deepDetails?.timetableSlots || [])
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(unassignConfirm)}
+        title="Unassign Teaching Slot"
+        message={
+          unassignConfirm
+            ? `Are you sure you want to unassign ${selectedTeacher?.name} from "${unassignConfirm.subjectName}"?`
+            : ""
+        }
+        confirmLabel="Unassign Slot"
+        variant="danger"
+        loading={unassignLoading}
+        onCancel={() => setUnassignConfirm(null)}
+        onConfirm={executeUnassignSlot}
+      />
     </div>
   );
 }

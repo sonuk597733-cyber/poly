@@ -27,14 +27,13 @@ import { authApi } from "../../services/authApi";
 import "./MasterAttendanceStudio.css";
 
 function LectureStudentRosterModal({ session, onClose }) {
-  if (!session) return null;
-
   const [rosterData, setRosterData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
+    if (!session?.sessionId) return;
     let ignore = false;
     async function loadRoster() {
       try {
@@ -51,9 +50,9 @@ function LectureStudentRosterModal({ session, onClose }) {
     }
     loadRoster();
     return () => { ignore = true; };
-  }, [session.sessionId]);
+  }, [session?.sessionId]);
 
-  const students = rosterData?.students || [];
+  const students = useMemo(() => rosterData?.students || [], [rosterData]);
 
   const filtered = useMemo(() => {
     return students.filter(s => {
@@ -69,6 +68,8 @@ function LectureStudentRosterModal({ session, onClose }) {
       return true;
     });
   }, [students, statusFilter, searchQuery]);
+
+  if (!session) return null;
 
   return (
     <div className="subj-modal-backdrop" onClick={onClose}>

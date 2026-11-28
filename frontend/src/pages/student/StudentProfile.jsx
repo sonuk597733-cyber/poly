@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
 import { assetUrl } from "../../utils/assetUrl";
+import { ConfirmDialog } from "../../components/ui";
 
 import "./StudentTheme.css";
 import "./StudentProfile.css";
@@ -445,6 +446,7 @@ export default function StudentProfile({ currentUser, onNavigate, showToast }) {
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [downloadingDocId, setDownloadingDocId] = useState(null);
   const [deletingDocId, setDeletingDocId] = useState(null);
+  const [pendingDeleteDoc, setPendingDeleteDoc] = useState(null);
   const [toast, setToast] = useState(null);
   const [scrolled, setScrolled] = useState(false);
 
@@ -643,10 +645,13 @@ export default function StudentProfile({ currentUser, onNavigate, showToast }) {
   }, [notify]);
 
   // Delete Document
-  const handleDeleteDocument = useCallback(async (docId, docName) => {
-    if (typeof window !== "undefined" && !window.confirm(`Are you sure you want to delete "${docName || "this document"}"?`)) {
-      return;
-    }
+  const handleDeleteDocument = useCallback((docId, docName) => {
+    setPendingDeleteDoc({ docId, docName });
+  }, []);
+
+  const executeDeleteDocument = useCallback(async () => {
+    if (!pendingDeleteDoc) return;
+    const { docId } = pendingDeleteDoc;
     setDeletingDocId(docId);
     try {
       await authApi.deleteDocument(docId);
@@ -655,12 +660,13 @@ export default function StudentProfile({ currentUser, onNavigate, showToast }) {
         documents: (prev.documents || []).filter((d) => (d._id || d.id) !== docId)
       }));
       notify("Document deleted successfully.");
+      setPendingDeleteDoc(null);
     } catch (err) {
       notify(err.message || "Failed to delete document.", true);
     } finally {
       setDeletingDocId(null);
     }
-  }, [notify]);
+  }, [pendingDeleteDoc, notify]);
 
   // Download Document
   const handleDownloadDocument = useCallback(async (docId, fileName) => {
@@ -975,6 +981,21 @@ export default function StudentProfile({ currentUser, onNavigate, showToast }) {
       {projectView && <ProjectModal project={projectView} onClose={() => setProjectView(null)} />}
 
       {toast && <div key={toast.id} className={`sp3-toast ${toast.isError ? "err" : ""}`} role="status">{toast.msg}</div>}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteDoc)}
+        title="Delete Uploaded Document"
+        message={
+          pendingDeleteDoc
+            ? `Are you sure you want to delete "${pendingDeleteDoc.docName || "this document"}"?`
+            : ""
+        }
+        confirmLabel="Delete Document"
+        variant="danger"
+        loading={Boolean(deletingDocId)}
+        onCancel={() => setPendingDeleteDoc(null)}
+        onConfirm={executeDeleteDocument}
+      />
     </div>
   );
 }

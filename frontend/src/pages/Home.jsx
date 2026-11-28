@@ -15,6 +15,7 @@ import {
 import Navbar from "../components/Navbar";
 import "./Home.css";
 import { assetUrl } from "../utils/assetUrl";
+import { useToast } from "../components/ui";
 
 /* ==========================================================================
    HIGH-RESOLUTION CURATED CAMPUS PHOTOGRAPHY & ASSETS
@@ -546,10 +547,10 @@ function useInView(threshold = 0.25) {
 }
 
 const Img = ({ src, alt = "", className = "" }) => {
-  const resolved = assetUrl(src) || assetUrl("/campus-banner.jpg");
+  const resolved = assetUrl(src) || assetUrl("/subharti-polytechnic-main-building.jpg");
   const [imgSrc, setImgSrc] = useState(resolved);
   useEffect(() => {
-    setImgSrc(assetUrl(src) || assetUrl("/campus-banner.jpg"));
+    setImgSrc(assetUrl(src) || assetUrl("/subharti-polytechnic-main-building.jpg"));
   }, [src]);
   return (
     <img
@@ -558,11 +559,16 @@ const Img = ({ src, alt = "", className = "" }) => {
       alt={alt}
       loading="eager"
       onError={() => {
-        const fallback = assetUrl("/campus-banner.jpg");
+        const fallback = assetUrl("/subharti-polytechnic-main-building.jpg");
         if (imgSrc !== fallback) setImgSrc(fallback);
       }}
     />
   );
+};
+
+const AnimatedCount = ({ val, active }) => {
+  const count = useCountUp(val, active);
+  return <span className="meter-count">{count}</span>;
 };
 
 const SectionHeading = ({ badge, title, subtitle, center = false }) => (
@@ -1416,6 +1422,7 @@ export const STUDENT_CLUBS = [
    CAMPUS 360° HOTSPOTS & VIRTUAL TOUR MASTER DATA
    ========================================================================== */
 export default function Home({ onNavigate }) {
+  const toast = useToast();
   // Navigation & Viewport State
   const [ready, setReady] = useState(false);
   const [cat, setCat] = useState("All");
@@ -1757,7 +1764,7 @@ export default function Home({ onNavigate }) {
   const handleContactSubmit = (e) => {
     e.preventDefault();
     if (!contactForm.name.trim() || !contactForm.email.trim() || !contactForm.phone.trim()) {
-      alert("Please fill in your Name, Email Address, and Phone Number.");
+      toast.warning("Please fill in your Name, Email Address, and Phone Number.", "Missing Details");
       return;
     }
     if (!contactForm.isHuman) {
@@ -2404,7 +2411,7 @@ export default function Home({ onNavigate }) {
             <button
               type="button"
               className="btn-primary-royal"
-              onClick={() => alert(`Downloading AICTE curriculum booklet for ${curriculumBranch.toUpperCase()} Engineering...`)}
+              onClick={() => toast.info(`Downloading AICTE curriculum booklet for ${curriculumBranch.toUpperCase()} Engineering...`, "Curriculum PDF")}
             >
               <Download size={16} />
               <span>Download Syllabus (PDF)</span>
@@ -2438,7 +2445,7 @@ export default function Home({ onNavigate }) {
                       <Icon size={24} className="text-cyan" />
                     </div>
                     <div className="meter-val-row">
-                      <span className="meter-count">{useCountUp(item.val, statsSeen)}</span>
+                      <AnimatedCount val={item.val} active={statsSeen} />
                       <span className="meter-suffix">{item.suffix}</span>
                     </div>
                     <strong className="meter-label">{item.label}</strong>
@@ -2980,7 +2987,7 @@ export default function Home({ onNavigate }) {
               <button
                 type="button"
                 className="btn-white-solid"
-                onClick={() => alert("Redirecting to TechnoVision 2026 Registration Portal...")}
+                onClick={() => toast.info("TechnoVision 2026 & RoboWars registration desk is open via Admissions.", "Event Registration")}
               >
                 <Sparkles size={16} className="text-amber" />
                 <span>Register for Events & RoboWars</span>
@@ -3026,7 +3033,7 @@ export default function Home({ onNavigate }) {
                   <button
                     type="button"
                     className="btn-join-club"
-                    onClick={() => alert(`Registration request for ${club.name} received!`)}
+                    onClick={() => toast.success(`Registration request for ${club.name} received!`, "Club Registration")}
                   >
                     <span>Join Club</span>
                     <ArrowRight size={12} />
@@ -3425,7 +3432,7 @@ export default function Home({ onNavigate }) {
                   type="button"
                   className="btn-primary-royal"
                   onClick={() => {
-                    alert(`Scholarship certificate generated! Code: SUBHARTI-MERIT-${calcScore}`);
+                    toast.success(`Scholarship code SUBHARTI-MERIT-${calcScore} applied!`, "Merit Scholarship");
                     scrollTo("admission");
                   }}
                 >
@@ -3435,7 +3442,7 @@ export default function Home({ onNavigate }) {
                 <button
                   type="button"
                   className="btn-secondary-glass"
-                  onClick={() => alert("Downloading official institutional fee schedule...")}
+                  onClick={() => toast.info("Institutional fee schedule PDF prepared for download.", "Fee Schedule")}
                 >
                   <Download size={14} />
                   <span>Download Fee Breakdown (PDF)</span>
@@ -4752,7 +4759,7 @@ export default function Home({ onNavigate }) {
               <button
                 type="button"
                 className="btn-primary-royal"
-                onClick={() => alert(`Downloading complete PDF syllabus for ${selectedSubject.title}...`)}
+                onClick={() => toast.info(`Preparing syllabus PDF for ${selectedSubject.title}...`, "Syllabus Download")}
               >
                 <Download size={14} />
                 <span>Download Module PDF</span>
@@ -4832,7 +4839,7 @@ export default function Home({ onNavigate }) {
               <button
                 type="button"
                 className="btn-primary-royal"
-                onClick={() => alert("Connecting with project team coordinators...")}
+                onClick={() => toast.info("Connecting you with the project team coordinators...", "Project Showcase")}
               >
                 <Send size={14} />
                 <span>Contact Project Team</span>
@@ -4882,7 +4889,7 @@ export default function Home({ onNavigate }) {
                 className="faculty-consult-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  alert(`Mentorship consultation request sent to ${selectedFaculty.name}!`);
+                  toast.success(`Mentorship consultation request sent to ${selectedFaculty.name}!`, "Consultation Requested");
                   setFacultyModal(false);
                 }}
               >

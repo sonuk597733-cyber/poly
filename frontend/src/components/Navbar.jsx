@@ -220,13 +220,28 @@ export default function Navbar({ onNavigate }) {
     };
   }, [userDropdownOpen]);
 
-  // Keep auth in sync
+  // Keep auth in sync with backend session & auth events
   useEffect(() => {
-    const handleAuthChange = () => {
-      setCurrentUser(authApi.getCurrentUser());
+    let cancelled = false;
+    const handleAuthChange = (e) => {
+      setCurrentUser(e?.detail !== undefined ? e.detail : authApi.getCurrentUser());
     };
-    window.addEventListener("authChange", handleAuthChange);
-    return () => window.removeEventListener("authChange", handleAuthChange);
+    window.addEventListener("collegeos:auth", handleAuthChange);
+    window.addEventListener("storage", handleAuthChange);
+
+    if (authApi.getCurrentUser() || authApi.getToken?.()) {
+      authApi.getMe().then((user) => {
+        if (!cancelled) {
+          setCurrentUser(user || null);
+        }
+      }).catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("collegeos:auth", handleAuthChange);
+      window.removeEventListener("storage", handleAuthChange);
+    };
   }, []);
 
   // Scroll listener for sticky compact state
@@ -521,7 +536,17 @@ export default function Navbar({ onNavigate }) {
                 <div className="drawer-user-meta">
                   <strong className="drawer-user-name">{currentUser.fullName || "Scholar"}</strong>
                   <span className="drawer-user-role-tag">
-                    {currentUser.role === "teacher" ? "Faculty Member" : currentUser.role === "principal" ? "Principal" : "Verified Student"}
+                    {currentUser.role === "teacher"
+                      ? "Faculty Member"
+                      : currentUser.role === "principal"
+                      ? "Principal"
+                      : currentUser.role === "hod"
+                      ? "Head of Department"
+                      : currentUser.role === "coordinator"
+                      ? "Academic Coordinator"
+                      : currentUser.role === "admin"
+                      ? "System Administrator"
+                      : "Verified Student"}
                   </span>
                 </div>
               </div>

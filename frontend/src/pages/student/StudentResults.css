@@ -1925,7 +1925,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 5mm;
+    margin: 8mm;
   }
 
   body {
@@ -1933,6 +1933,12 @@
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  .svsu-marksheet-document {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
   }
 
   /* Hide all dashboard chrome */

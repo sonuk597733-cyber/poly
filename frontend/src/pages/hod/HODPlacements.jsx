@@ -35,6 +35,7 @@ import {
   Sliders
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODPlacements.css";
 
@@ -43,6 +44,7 @@ const TYPES = ["ALL", "Placement", "Internship"];
 const STATUS_OPTIONS = ["ALL", "upcoming", "ongoing", "completed"];
 
 export default function HODPlacements() {
+  const toast = useToast();
   // --- States ---
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -210,7 +212,7 @@ export default function HODPlacements() {
   const handleSaveDrive = async (e) => {
     e.preventDefault();
     if (!driveForm.companyName.trim() || !driveForm.jobRole.trim() || !driveForm.driveDate) {
-      alert("Please provide the company name, job role, and drive date.");
+      toast.warning("Please provide the company name, job role, and drive date.");
       return;
     }
 
@@ -236,7 +238,7 @@ export default function HODPlacements() {
         }
       }
     } catch (err) {
-      alert(err.message || "Error saving drive.");
+      toast.error(err.message || "Error saving drive.");
     } finally {
       setDriveSubmitting(false);
     }
@@ -254,7 +256,7 @@ export default function HODPlacements() {
         throw new Error(res?.message || "Failed to delete placement drive.");
       }
     } catch (err) {
-      alert(err.message || "Error deleting placement drive.");
+      toast.error(err.message || "Error deleting placement drive.");
     } finally {
       setDeleting(false);
     }
@@ -264,7 +266,7 @@ export default function HODPlacements() {
   const handleAddPlacedStudent = async (e) => {
     e.preventDefault();
     if (!newStudentForm.studentName.trim() || !newStudentForm.rollNumber.trim()) {
-      alert("Please provide student name and roll number.");
+      toast.warning("Please provide student name and roll number.");
       return;
     }
 
@@ -307,7 +309,7 @@ export default function HODPlacements() {
         throw new Error(res?.message || "Failed to record placed student.");
       }
     } catch (err) {
-      alert(err.message || "Error recording placed student.");
+      toast.error(err.message || "Error recording placed student.");
     } finally {
       setStudentAdding(false);
     }
@@ -316,7 +318,7 @@ export default function HODPlacements() {
   // CSV Export
   const handleExportCSV = () => {
     if (filteredDrives.length === 0) {
-      alert("No placement records to export.");
+      toast.warning("No placement records to export.");
       return;
     }
 

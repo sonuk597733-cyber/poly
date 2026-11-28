@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
 import AssignmentPreviewModal from "../../components/assignment/AssignmentPreviewModal";
+import { useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODAssignments.css";
 
@@ -49,6 +50,7 @@ const SEMESTERS = [
 ];
 
 export default function HODAssignments() {
+  const toast = useToast();
   // --- States ---
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -215,7 +217,7 @@ export default function HODAssignments() {
   const handleCreateAssignment = async (e) => {
     e.preventDefault();
     if (!createFormData.title.trim() || !createFormData.subject.trim() || !createFormData.dueDate) {
-      alert("Please fill in the title, subject, and valid due date.");
+      toast.warning("Please fill in the title, subject, and valid due date.");
       return;
     }
 
@@ -234,6 +236,7 @@ export default function HODAssignments() {
 
       const res = await authApi.createAssignment(payload);
       if (res && (res.success || res.assignment)) {
+        toast.success("Assignment directive issued and distributed successfully!");
         setActionSuccess("Assignment directive issued and distributed successfully!");
         setShowCreateModal(false);
         loadAssignmentsData(true);
@@ -241,7 +244,7 @@ export default function HODAssignments() {
         throw new Error(res?.message || "Failed to create assignment.");
       }
     } catch (err) {
-      alert(err.message || "Error issuing assignment.");
+      toast.error(err.message || "Error issuing assignment.");
     } finally {
       setCreateSubmitting(false);
     }
@@ -252,6 +255,7 @@ export default function HODAssignments() {
     try {
       const res = await authApi.deleteAssignment(id, force);
       if (res && res.success) {
+        toast.success("Assignment record removed successfully.");
         setActionSuccess("Assignment record removed successfully.");
         setDeleteConfirmId(null);
         if (selectedAssignmentForDetails && (selectedAssignmentForDetails.id === id || selectedAssignmentForDetails._id === id)) {
@@ -262,7 +266,7 @@ export default function HODAssignments() {
         throw new Error(res?.message || "Failed to delete assignment.");
       }
     } catch (err) {
-      alert(err.message || "Failed to remove assignment.");
+      toast.error(err.message || "Failed to remove assignment.");
     } finally {
       setDeleting(false);
     }
@@ -273,19 +277,21 @@ export default function HODAssignments() {
     try {
       const res = await authApi.archiveAssignment(id);
       if (res && res.success) {
-        setActionSuccess(asgn.isArchived ? "Assignment restored from archive." : "Assignment moved to archive.");
+        const msg = asgn.isArchived ? "Assignment restored from archive." : "Assignment moved to archive.";
+        toast.success(msg);
+        setActionSuccess(msg);
         setDeleteConfirmId(null);
         loadAssignmentsData(true);
       }
     } catch (err) {
-      alert(err.message || "Failed to update archive status.");
+      toast.error(err.message || "Failed to update archive status.");
     }
   };
 
   // CSV Export
   const handleExportCSV = () => {
     if (filteredAssignments.length === 0) {
-      alert("No assignments available to export.");
+      toast.warning("No assignments available to export.");
       return;
     }
 

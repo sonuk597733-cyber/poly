@@ -6,8 +6,8 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import Profile from "./pages/Profile";
 import Dashboard from "./pages/Dashboard";
-import StudentProfile from "./pages/student/StudentProfile";
 import { authApi } from "./services/authApi";
+import { ToastProvider } from "./components/ui";
 
 /**
  * Hash-based router parser.
@@ -99,7 +99,8 @@ function App() {
   };
 
   return (
-    <div className="app">
+    <ToastProvider>
+      <div className="app">
       {route.view === "register" && <Register onNavigate={navigate} />}
       {route.view === "login" && <Login onNavigate={navigate} />}
       {route.view === "forgot-password" && <ForgotPassword onNavigate={navigate} />}
@@ -150,7 +151,8 @@ function App() {
       )}
 
       {route.view === "home" && <Home onNavigate={navigate} />}
-    </div>
+      </div>
+    </ToastProvider>
   );
 }
 

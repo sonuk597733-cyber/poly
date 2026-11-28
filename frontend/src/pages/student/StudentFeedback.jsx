@@ -168,7 +168,7 @@ export default function StudentFeedback({ showToast }) {
     fetchFeedbacks();
     let ignore = false;
 
-    const useFallback = () => {
+    const applyFallbackOptions = () => {
       if (ignore) return;
       setFacultyOptions(FALLBACK_OPTIONS);
       setFaculty(draft?.faculty && FALLBACK_OPTIONS.includes(draft.faculty) ? draft.faculty : FALLBACK_OPTIONS[0]);
@@ -191,9 +191,9 @@ export default function StudentFeedback({ showToast }) {
         if (opts.length) {
           setFacultyOptions(opts);
           setFaculty(draft?.faculty && opts.includes(draft.faculty) ? draft.faculty : opts[0]);
-        } else useFallback();
+        } else applyFallbackOptions();
       })
-      .catch(useFallback);
+      .catch(applyFallbackOptions);
 
     return () => {
       ignore = true;

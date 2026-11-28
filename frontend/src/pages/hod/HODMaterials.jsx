@@ -2,10 +2,12 @@ import React, { useState, useEffect } from "react";
 import { BookOpen, FileText, Video, ExternalLink, Loader2, Layers, Search, Calendar, UserCheck, Play, Eye, CheckCircle2, Clock, Plus, X, Send, BarChart3, Download, UploadCloud, Sparkles } from "lucide-react";
 import { authApi } from "../../services/authApi";
 import { LectureWatchAnalyticsModal } from "../teacher/TeacherLectures";
+import { useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODMaterials.css";
 
 export default function HODMaterials({ currentUser }) {
+  const toast = useToast();
   const [assignments, setAssignments] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [notes, setNotes] = useState([]);
@@ -75,19 +77,19 @@ export default function HODMaterials({ currentUser }) {
   const handlePublishHODNote = async (e) => {
     e.preventDefault();
     if (!noteTitle.trim() || !noteSubject.trim()) {
-      alert("Please provide title and subject.");
+      toast.warning("Please provide title and subject.");
       return;
     }
     if (noteUploadMode === "file" && !noteFile) {
-      alert("Please choose a file to upload.");
+      toast.warning("Please choose a file to upload.");
       return;
     }
     if (noteUploadMode === "url" && !noteExternalUrl.trim()) {
-      alert("Please enter a valid external resource URL.");
+      toast.warning("Please enter a valid external resource URL.");
       return;
     }
     if (noteUploadMode === "both" && (!noteFile || !noteExternalUrl.trim())) {
-      alert("Both mode requires an attached file and an external URL.");
+      toast.warning("Both mode requires an attached file and an external URL.");
       return;
     }
 
@@ -121,6 +123,7 @@ export default function HODMaterials({ currentUser }) {
       }
 
       await authApi.createNote(formData);
+      toast.success("Study material published successfully.");
       setShowNoteModal(false);
       setNoteTitle("");
       setNoteDesc("");
@@ -130,7 +133,7 @@ export default function HODMaterials({ currentUser }) {
       setNoteExternalTitle("");
       fetchAll();
     } catch (err) {
-      alert(err.message || "Failed to publish study material.");
+      toast.error(err.message || "Failed to publish study material.");
     } finally {
       setSubmittingNote(false);
     }
@@ -139,7 +142,7 @@ export default function HODMaterials({ currentUser }) {
   const handlePublishHODLecture = async (e) => {
     e.preventDefault();
     if (!lecTitle.trim() || !lecSubject.trim() || !lecTopic.trim() || !lecVideoUrl.trim()) {
-      alert("Please fill all required lecture fields.");
+      toast.warning("Please fill all required lecture fields.");
       return;
     }
 
@@ -158,6 +161,7 @@ export default function HODMaterials({ currentUser }) {
         durationMinutes: lecDuration
       });
 
+      toast.success("Video lecture published successfully.");
       setShowUploadModal(false);
       setLecTitle("");
       setLecSubject("");
@@ -165,7 +169,7 @@ export default function HODMaterials({ currentUser }) {
       setLecVideoUrl("");
       fetchAll();
     } catch (err) {
-      alert(err.message || "Failed to publish lecture.");
+      toast.error(err.message || "Failed to publish lecture.");
     } finally {
       setSubmittingLec(false);
     }

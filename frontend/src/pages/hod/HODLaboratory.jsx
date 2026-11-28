@@ -37,6 +37,7 @@ import {
   Package
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODLaboratory.css";
 
@@ -44,6 +45,7 @@ const CATEGORIES = ["ALL", "Computing Workstation", "Networking & Security", "Se
 const STATUS_OPTIONS = ["ALL", "operational", "maintenance", "damaged", "decommissioned"];
 
 export default function HODLaboratory() {
+  const toast = useToast();
   // --- States ---
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -242,7 +244,7 @@ export default function HODLaboratory() {
   const handleSaveEquipment = async (e) => {
     e.preventDefault();
     if (!equipForm.equipmentName.trim() || !equipForm.assetTag.trim()) {
-      alert("Please provide the equipment name and unique asset tag.");
+      toast.warning("Please provide the equipment name and unique asset tag.");
       return;
     }
 
@@ -268,7 +270,7 @@ export default function HODLaboratory() {
         }
       }
     } catch (err) {
-      alert(err.message || "Error saving equipment asset.");
+      toast.error(err.message || "Error saving equipment asset.");
     } finally {
       setEquipSubmitting(false);
     }
@@ -286,7 +288,7 @@ export default function HODLaboratory() {
         throw new Error(res?.message || "Failed to delete equipment record.");
       }
     } catch (err) {
-      alert(err.message || "Error deleting equipment.");
+      toast.error(err.message || "Error deleting equipment.");
     } finally {
       setDeleting(false);
     }
@@ -333,7 +335,7 @@ export default function HODLaboratory() {
         throw new Error(res?.message || "Failed to log maintenance ticket.");
       }
     } catch (err) {
-      alert(err.message || "Error saving maintenance log.");
+      toast.error(err.message || "Error saving maintenance log.");
     } finally {
       setMaintSubmitting(false);
     }
@@ -342,7 +344,7 @@ export default function HODLaboratory() {
   // CSV Export
   const handleExportCSV = () => {
     if (filteredEquipment.length === 0) {
-      alert("No equipment records to export.");
+      toast.warning("No equipment records to export.");
       return;
     }
 

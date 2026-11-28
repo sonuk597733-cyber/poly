@@ -7,6 +7,7 @@ import Subject from "../models/Subject.js";
 import Timetable from "../models/Timetable.js";
 import User from "../models/User.js";
 import StudentProfile from "../models/StudentProfile.js";
+import Notification from "../models/Notification.js";
 import { resolveDepartmentBranch } from "../utils/validators.js";
 import {
   computeStudentOverallAttendance,
@@ -34,6 +35,51 @@ function formatDateKey(d) {
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/**
+ * Non-blocking helper to sync StudentProfile.attendancePercentage and emit shortage alerts (< 75%)
+ */
+async function syncStudentAttendanceAndAlerts(studentIds = []) {
+  const uniqueIds = [...new Set(studentIds.filter(Boolean).map((id) => id.toString()))];
+  if (uniqueIds.length === 0) return;
+
+  const sinceYesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  await Promise.all(
+    uniqueIds.map(async (sid) => {
+      try {
+        const overall = await computeStudentOverallAttendance(sid);
+        const pct = Number(overall?.overallPercentage ?? 0);
+        if (Number.isFinite(pct) && overall?.totalConducted > 0) {
+          await StudentProfile.findOneAndUpdate(
+            { userId: sid },
+            { $set: { attendancePercentage: Math.round(pct * 100) / 100 } }
+          );
+
+          if (pct < 75) {
+            const existingAlert = await Notification.findOne({
+              recipientId: sid,
+              type: "warning",
+              title: "Attendance Shortage Alert",
+              createdAt: { $gte: sinceYesterday }
+            }).lean();
+
+            if (!existingAlert) {
+              await Notification.create({
+                recipientId: sid,
+                title: "Attendance Shortage Alert",
+                message: `Your overall attendance is currently ${pct.toFixed(1)}%, which is below the 75% minimum requirement.`,
+                type: "warning",
+                link: "#/dashboard/attendance"
+              });
+            }
+          }
+        }
+      } catch {
+        // Non-blocking side effect
+      }
+    })
+  );
+}
 
 /**
  * Helper to compute eligible college working days between commencementDate and endDate
@@ -455,6 +501,8 @@ export async function markDailyCollegeAttendance(req, res) {
       }
     }
 
+    syncStudentAttendanceAndAlerts(records.map((r) => r.studentId)).catch(() => {});
+
     return res.status(200).json({
       success: true,
       message: `Daily College Attendance processed. ${createdCount} created, ${updatedCount} updated.`,
@@ -660,6 +708,8 @@ export async function markSubjectSessionAttendance(req, res) {
       }
     }
 
+    syncStudentAttendanceAndAlerts(records.map((r) => r.studentId)).catch(() => {});
+
     return res.status(200).json({
       success: true,
       message: `Lecture Attendance saved for ${subject} (Period ${periodNumber}). Present: ${presentCount}, Absent: ${absentCount}.`,
@@ -740,6 +790,8 @@ export async function correctAttendanceRecord(req, res) {
         lastEditedBy: staffId,
         lastEditedByName: staffName
       });
+
+      syncStudentAttendanceAndAlerts([record.studentId]).catch(() => {});
 
       return res.status(200).json({
         success: true,

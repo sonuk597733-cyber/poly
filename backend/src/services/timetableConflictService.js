@@ -8,6 +8,14 @@ import FacultyAvailability from "../models/FacultyAvailability.js";
 import CampusRoom from "../models/CampusRoom.js";
 import Subject from "../models/Subject.js";
 
+// Helper to exempt institutional break, lunch, recess, and free-period slots
+function isBreakOrFreeSlot(slot) {
+  if (!slot) return true;
+  if (slot.isBreak) return true;
+  const label = String(slot.subject || slot.label || "").trim();
+  return /^(lunch|recess|break|free\s*period)/i.test(label);
+}
+
 // Helper to check time overlap: (start1 < end2) && (end1 > start2)
 export function isTimeOverlapping(start1, end1, start2, end2) {
   if (!start1 || !end1 || !start2 || !end2) return false;
@@ -102,7 +110,7 @@ export async function validateTimetableConflicts({
     // Internal slot-to-slot comparison within this cohort on this day
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
-      if (slot.isBreak) continue;
+      if (isBreakOrFreeSlot(slot)) continue;
 
       const subName = slot.subject || "Unnamed Subject";
       const teacherName = slot.teacherName || "Unassigned Faculty";
@@ -199,7 +207,7 @@ export async function validateTimetableConflicts({
       // Check intra-cohort conflicts (e.g. 2 classes for this cohort scheduled at same time)
       for (let j = i + 1; j < slots.length; j++) {
         const slot2 = slots[j];
-        if (slot2.isBreak) continue;
+        if (isBreakOrFreeSlot(slot2)) continue;
 
         if (isTimeOverlapping(slot.startTime, slot.endTime, slot2.startTime, slot2.endTime)) {
           blockingErrors.push({
@@ -226,7 +234,7 @@ export async function validateTimetableConflicts({
         if (!otherDaySchedule) continue;
 
         for (const otherSlot of otherDaySchedule.slots || []) {
-          if (otherSlot.isBreak) continue;
+          if (isBreakOrFreeSlot(otherSlot)) continue;
 
           // Check time overlap
           if (isTimeOverlapping(slot.startTime, slot.endTime, otherSlot.startTime, otherSlot.endTime)) {

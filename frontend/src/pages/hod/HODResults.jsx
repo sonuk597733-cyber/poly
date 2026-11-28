@@ -6,12 +6,15 @@ import {
   RotateCcw, CheckCheck, FileText, Check
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { ConfirmDialog, useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODResults.css";
 
 const SEMESTERS = ["All", "Semester 1", "Semester 2", "Semester 3", "Semester 4", "Semester 5", "Semester 6"];
 
 export default function HODResults({ currentUser }) {
+  const toast = useToast();
+  const [confirmBatch, setConfirmBatch] = useState(null);
   const [activeTab, setActiveTab] = useState("approvals"); // "approvals" | "ledger"
   const deptBranch = currentUser?.department || currentUser?.branch || "CSE";
 
@@ -83,11 +86,8 @@ export default function HODResults({ currentUser }) {
   }, [pendingHODBatches, selectedSemester, searchPending]);
 
   // Approve a marks batch
-  const handleApproveBatch = async (batch) => {
-    if (!window.confirm(`Officially approve examination marks batch for ${batch.subject} (${batch.totalStudents} candidates)? This confirms the grades for semester compilation.`)) {
-      return;
-    }
-
+  const executeApproveBatch = async (batch) => {
+    if (!batch) return;
     setActionInProgress(true);
     try {
       const res = await authApi.approveExamMarksHOD({
@@ -98,15 +98,20 @@ export default function HODResults({ currentUser }) {
         examType: batch.examType
       });
 
-      alert(res.message || `Successfully approved ${batch.subject} marks batch.`);
+      toast.success(res.message || `Successfully approved ${batch.subject} marks batch.`);
+      setConfirmBatch(null);
       setInspectingBatch(null);
       loadPendingHODQueue();
       loadDepartmentLedger();
     } catch (err) {
-      alert(err.message || "Failed to approve marks batch.");
+      toast.error(err.message || "Failed to approve marks batch.");
     } finally {
       setActionInProgress(false);
     }
+  };
+
+  const handleApproveBatch = (batch) => {
+    setConfirmBatch(batch);
   };
 
   // Open Return Dialog
@@ -119,7 +124,7 @@ export default function HODResults({ currentUser }) {
   // Return batch for revision
   const handleConfirmReturn = async () => {
     if (!returnReason.trim()) {
-      alert("A specific revision reason is required.");
+      toast.warning("A specific revision reason is required.");
       return;
     }
 
@@ -132,14 +137,14 @@ export default function HODResults({ currentUser }) {
         returnReason: returnReason.trim()
       });
 
-      alert(res.message || "Marks batch returned for revision.");
+      toast.success(res.message || "Marks batch returned for revision.");
       setShowReturnModal(false);
       setBatchToReturn(null);
       setInspectingBatch(null);
       loadPendingHODQueue();
       loadDepartmentLedger();
     } catch (err) {
-      alert(err.message || "Failed to return marks batch.");
+      toast.error(err.message || "Failed to return marks batch.");
     } finally {
       setActionInProgress(false);
     }
@@ -605,6 +610,20 @@ export default function HODResults({ currentUser }) {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmBatch)}
+        title="Approve Examination Marks Batch"
+        message={
+          confirmBatch
+            ? `Officially approve examination marks batch for ${confirmBatch.subject} (${confirmBatch.totalStudents} candidates)? This confirms the grades for semester compilation.`
+            : ""
+        }
+        confirmLabel="Approve Marks Batch"
+        variant="primary"
+        loading={actionInProgress}
+        onCancel={() => setConfirmBatch(null)}
+        onConfirm={() => executeApproveBatch(confirmBatch)}
+      />
     </div>
   );
 }

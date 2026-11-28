@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   CreditCard, CheckCircle2, ShieldCheck, Loader2, RefreshCw, Printer, X,
-  QrCode, PieChart, Wallet, Receipt, Search, Clock, AlertCircle
+  QrCode, PieChart, Wallet, Receipt, Search, Clock, AlertCircle, Download
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
 import { assetUrl } from "../../utils/assetUrl";
@@ -324,12 +324,36 @@ export default function StudentFees({ currentUser, showToast }) {
   const statusOf = (rec) => {
     const isPaid = (rec.dueAmount || 0) === 0;
     const isPartial = (rec.paidAmount || 0) > 0 && !isPaid;
+    const isOverdue = !isPaid && (rec.paymentStatus === "overdue" || (rec.dueDate && new Date(rec.dueDate) < new Date()));
     return {
       isPaid,
       isPartial,
-      tone: isPaid ? "emerald" : isPartial ? "amber" : "cyan",
-      label: isPaid ? "PAID" : isPartial ? "PARTIAL" : "PENDING"
+      isOverdue,
+      tone: isPaid ? "emerald" : isOverdue ? "danger" : isPartial ? "amber" : "cyan",
+      label: isPaid ? "PAID" : isOverdue ? "OVERDUE" : isPartial ? "PARTIAL" : "PENDING"
     };
+  };
+
+  const exportFeesCSV = () => {
+    if (!fees.length) return;
+    const headers = ["Fee Type", "Semester", "Total Amount", "Paid Amount", "Due Amount", "Status", "Due Date"];
+    const rows = fees.map((f) => [
+      f.feeType || "Fee",
+      f.semester || "",
+      f.totalAmount || 0,
+      f.paidAmount || 0,
+      f.dueAmount || 0,
+      statusOf(f).label,
+      f.dueDate ? new Date(f.dueDate).toISOString().split("T")[0] : ""
+    ]);
+    const csv = [headers, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `collegeos_fee_ledger_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const paidPct = (rec) => {
@@ -354,7 +378,17 @@ export default function StudentFees({ currentUser, showToast }) {
           </div>
         </div>
 
-        <div className="std-pane-actions">
+        <div className="std-pane-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="std-res-download-btn std-fx-press"
+            onClick={exportFeesCSV}
+            disabled={loading || fees.length === 0}
+            title="Export fee ledger statement as CSV"
+          >
+            <Download size={14} />
+            <span>Export CSV</span>
+          </button>
           <button
             type="button"
             className="std-res-download-btn std-fx-press"

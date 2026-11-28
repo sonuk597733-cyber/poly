@@ -5,11 +5,13 @@ import {
   FileCheck2, ChevronDown, CheckCheck, BarChart2
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { ConfirmDialog } from "../../components/ui";
 import "./PrincipalExams.css";
 
 const DEPARTMENTS = ["All", "CSE", "Mechanical", "Electrical", "Civil", "ECE"];
 
 export default function PrincipalExams({ currentUser, showToast }) {
+  const [confirmBatch, setConfirmBatch] = useState(null);
   const [hodApprovedBatches, setHodApprovedBatches] = useState([]);
   const [allMarks, setAllMarks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -80,11 +82,8 @@ export default function PrincipalExams({ currentUser, showToast }) {
   }, [hodApprovedBatches, selectedDept]);
 
   // Sanction a batch
-  const handleSanctionBatch = async (batch) => {
-    if (!window.confirm(`Formally sanction examination results for ${batch.subject} (${batch.branch} ${batch.semester})? This authorizes final university result tabulation.`)) {
-      return;
-    }
-
+  const executeSanctionBatch = async (batch) => {
+    if (!batch) return;
     setActionInProgress(true);
     try {
       const res = await authApi.sanctionExamMarksPrincipal({
@@ -94,6 +93,7 @@ export default function PrincipalExams({ currentUser, showToast }) {
       });
 
       showToast?.(res.message || `Institutional sanction granted for ${batch.subject}.`);
+      setConfirmBatch(null);
       setInspectingBatch(null);
       loadInstitutionalQueue();
     } catch (err) {
@@ -101,6 +101,10 @@ export default function PrincipalExams({ currentUser, showToast }) {
     } finally {
       setActionInProgress(false);
     }
+  };
+
+  const handleSanctionBatch = (batch) => {
+    setConfirmBatch(batch);
   };
 
   // Open return modal
@@ -411,6 +415,20 @@ export default function PrincipalExams({ currentUser, showToast }) {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmBatch)}
+        title="Sanction Examination Results"
+        message={
+          confirmBatch
+            ? `Formally sanction examination results for ${confirmBatch.subject} (${confirmBatch.branch} ${confirmBatch.semester})? This authorizes final university result tabulation.`
+            : ""
+        }
+        confirmLabel="Sanction Results"
+        variant="primary"
+        loading={actionInProgress}
+        onCancel={() => setConfirmBatch(null)}
+        onConfirm={() => executeSanctionBatch(confirmBatch)}
+      />
     </div>
   );
 }

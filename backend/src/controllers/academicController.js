@@ -1,4 +1,5 @@
-import User from "../models/User.js";
+import User, { ALLOWED_ROLES } from "../models/User.js";
+import Branch from "../models/Branch.js";
 import StudentProfile from "../models/StudentProfile.js";
 import TeacherProfile from "../models/TeacherProfile.js";
 import Attendance from "../models/Attendance.js";
@@ -3356,7 +3357,24 @@ export async function getNotifications(req, res, next) {
 export async function markNotificationRead(req, res, next) {
   try {
     const { id } = req.params;
-    await Notification.findByIdAndUpdate(id, { isRead: true });
+    const updated = await Notification.findOneAndUpdate(
+      {
+        _id: id,
+        $or: [
+          { recipientId: req.user._id },
+          { recipientRole: req.user.role }
+        ]
+      },
+      { isRead: true },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        message: "Notification not found or access denied."
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -3447,23 +3465,60 @@ export async function updateUserStatus(req, res, next) {
       return res.status(404).json({ success: false, message: "User account not found." });
     }
 
-    // Block non-admin from modifying admin accounts
-    if (user.role === "admin" && req.user.role !== "admin") {
-      return res.status(403).json({ success: false, message: "Cannot modify superuser accounts." });
+    // Block non-admin from modifying admin or principal accounts
+    if ((user.role === "admin" || user.role === "principal") && req.user.role !== "admin") {
+      return res.status(403).json({ success: false, message: "Cannot modify executive or superuser accounts." });
     }
 
+    // Prevent self-role escalation or self-suspension
+    const isSelf = user._id.toString() === req.user._id.toString();
+    if (isSelf && role && role !== user.role) {
+      return res.status(403).json({ success: false, message: "Cannot modify your own role." });
+    }
+
+    const prevRole = user.role;
+    const prevStatus = user.status;
+
     if (status) {
+      const validStatuses = ["pending", "verified", "active", "suspended", "rejected"];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ success: false, message: "Invalid account status." });
+      }
       user.status = status;
       if (status === "verified" || status === "active") {
         user.isEmailVerified = true;
       }
     }
 
-    if (role && req.user.role === "admin") {
+    if (role && role !== user.role) {
+      if (req.user.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Only System Administrators can reassign user roles." });
+      }
+      if (!ALLOWED_ROLES.includes(role)) {
+        return res.status(400).json({ success: false, message: "Invalid role specified." });
+      }
       user.role = role;
     }
 
     await user.save();
+
+    if (prevRole !== user.role || prevStatus !== user.status) {
+      await AuditLog.create({
+        action: "USER_ROLE_OR_STATUS_UPDATED",
+        performedBy: req.user._id,
+        performerName: req.user.fullName,
+        performerRole: req.user.role,
+        resourceType: "User",
+        resourceId: user._id.toString(),
+        details: {
+          targetEmail: user.email,
+          previousRole: prevRole,
+          newRole: user.role,
+          previousStatus: prevStatus,
+          newStatus: user.status
+        }
+      }).catch(() => {});
+    }
 
     return res.status(200).json({
       success: true,
@@ -3668,6 +3723,18 @@ export async function getFees(req, res, next) {
     }
 
     let records = await FeeRecord.find(query).sort({ dueDate: 1 }).lean();
+    const now = new Date();
+
+    // Normalize overdue status dynamically for unpaid/partial records past dueDate
+    records = records.map((r) => {
+      const dueAmt = Number(r.dueAmount ?? Math.max(0, (r.totalAmount || 0) - (r.paidAmount || 0)));
+      const isOverdue = dueAmt > 0 && r.dueDate && new Date(r.dueDate) < now;
+      return {
+        ...r,
+        id: r._id.toString(),
+        paymentStatus: dueAmt === 0 ? "paid" : isOverdue ? "overdue" : r.paymentStatus || "unpaid"
+      };
+    });
 
     // Calculate executive financial aggregation
     let totalExpected = 0;
@@ -3691,7 +3758,7 @@ export async function getFees(req, res, next) {
         totalPending,
         collectionRate
       },
-      records: records.map((r) => ({ ...r, id: r._id.toString() }))
+      records
     });
   } catch (error) {
     next(error);
@@ -4561,7 +4628,15 @@ export async function getTeachers(req, res, next) {
     }
 
     if (status && status !== "ALL") {
-      teachers = teachers.filter((t) => t.status === status);
+      if (status === "active") {
+        teachers = teachers.filter((t) => (t.status === "active" || t.status === "verified") && !t.onLeaveToday);
+      } else if (status === "leave") {
+        teachers = teachers.filter((t) => t.onLeaveToday);
+      } else if (status === "inactive") {
+        teachers = teachers.filter((t) => t.status === "suspended" || t.status === "rejected" || t.status === "pending");
+      } else {
+        teachers = teachers.filter((t) => t.status === status);
+      }
     }
 
     if (subject && subject !== "ALL") {
@@ -6919,6 +6994,372 @@ export async function getPlacementStats(req, res, next) {
         placementRate: totalPlacedStudents > 0 ? 88 : 0,
         recentOffers: placedStudentsList.slice(0, 5)
       }
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// ==========================================
+// 13. ADMIN BRANCH & RBAC MANAGEMENT + FEE PROVISIONING
+// ==========================================
+
+const DEFAULT_BRANCHES = [
+  { code: "CSE", name: "Computer Science & Engineering", seats: 120, semesters: "1 through 6", hodName: "Dr. Rajesh Verma", accreditationStatus: "Active & Accredited", isEnabled: true },
+  { code: "ME", name: "Mechanical Engineering", seats: 120, semesters: "1 through 6", hodName: "Prof. Sunil Kumar", accreditationStatus: "Active & Accredited", isEnabled: true },
+  { code: "EE", name: "Electrical Engineering", seats: 90, semesters: "1 through 6", hodName: "Dr. Meenakshi Sundaram", accreditationStatus: "Active & Accredited", isEnabled: true },
+  { code: "CE", name: "Civil Engineering", seats: 90, semesters: "1 through 6", hodName: "Er. Neha Agarwal", accreditationStatus: "Active & Accredited", isEnabled: true },
+  { code: "ECE", name: "Electronics & Communication", seats: 60, semesters: "1 through 6", hodName: "Dr. Rohit Gupta", accreditationStatus: "Active & Accredited", isEnabled: true }
+];
+
+const DEFAULT_ROLE_PERMISSIONS = [
+  { id: "student_academic_overview", module: "Student Academic Overview", protectedAdmin: false, student: true, teacher: true, hod: true, coordinator: true, principal: true, admin: true },
+  { id: "mark_daily_attendance", module: "Mark Daily Attendance", protectedAdmin: false, student: false, teacher: true, hod: true, coordinator: true, principal: false, admin: true },
+  { id: "exam_grading", module: "Continuous Assessment & Exam Grading", protectedAdmin: false, student: false, teacher: true, hod: true, coordinator: false, principal: false, admin: true },
+  { id: "timetable_edit", module: "Department Master Timetable Edit", protectedAdmin: false, student: false, teacher: false, hod: true, coordinator: true, principal: true, admin: true },
+  { id: "leave_approval", module: "Leave Application Sanction & Approval", protectedAdmin: false, student: false, teacher: false, hod: true, coordinator: true, principal: true, admin: true },
+  { id: "broadcast_notices", module: "Broadcast Campus Notices & Circulars", protectedAdmin: false, student: false, teacher: true, hod: true, coordinator: true, principal: true, admin: true },
+  { id: "user_provisioning", module: "User Provisioning & Account Suspension", protectedAdmin: true, student: false, teacher: false, hod: false, coordinator: false, principal: false, admin: true },
+  { id: "system_settings", module: "System Key-Value Configuration & Maintenance", protectedAdmin: true, student: false, teacher: false, hod: false, coordinator: false, principal: false, admin: true }
+];
+
+export async function getBranches(req, res, next) {
+  try {
+    let count = await Branch.countDocuments();
+    if (count === 0) {
+      await Branch.insertMany(DEFAULT_BRANCHES);
+    }
+
+    const { search, status } = req.query;
+    const query = {};
+    if (status === "active") query.isEnabled = true;
+    if (status === "disabled") query.isEnabled = false;
+    if (search && search.trim()) {
+      query.$or = [
+        { code: { $regex: search.trim(), $options: "i" } },
+        { name: { $regex: search.trim(), $options: "i" } },
+        { hodName: { $regex: search.trim(), $options: "i" } }
+      ];
+    }
+
+    const branches = await Branch.find(query).sort({ code: 1 }).lean();
+    const studentCounts = await StudentProfile.aggregate([
+      { $group: { _id: "$branch", total: { $sum: 1 } } }
+    ]);
+    const countMap = {};
+    studentCounts.forEach((c) => {
+      if (c._id) countMap[c._id.toUpperCase()] = c.total;
+    });
+
+    return res.status(200).json({
+      success: true,
+      count: branches.length,
+      branches: branches.map((b) => ({
+        ...b,
+        id: b._id.toString(),
+        enrolledStudents: countMap[b.code.toUpperCase()] || 0
+      }))
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createBranch(req, res, next) {
+  try {
+    const { code, name, seats, semesters, hodName, accreditationStatus, isEnabled } = req.body;
+    const cleanCode = String(code || "").trim().toUpperCase();
+    const cleanName = String(name || "").trim();
+
+    if (!cleanCode || cleanCode.length < 2 || cleanCode.length > 12) {
+      return res.status(400).json({ success: false, message: "Branch code must be 2 to 12 characters." });
+    }
+    if (!cleanName || cleanName.length < 3) {
+      return res.status(400).json({ success: false, message: "Department name must be at least 3 characters." });
+    }
+    const seatNum = Number(seats);
+    if (!Number.isFinite(seatNum) || seatNum < 1 || seatNum > 1000) {
+      return res.status(400).json({ success: false, message: "Approved seats must be between 1 and 1000." });
+    }
+
+    const exists = await Branch.findOne({ code: cleanCode });
+    if (exists) {
+      return res.status(409).json({ success: false, message: `Branch code "${cleanCode}" already exists.` });
+    }
+
+    const branch = await Branch.create({
+      code: cleanCode,
+      name: cleanName,
+      seats: seatNum,
+      semesters: String(semesters || "1 through 6").trim(),
+      hodName: String(hodName || "Department HOD").trim(),
+      accreditationStatus: String(accreditationStatus || "Active & Accredited").trim(),
+      isEnabled: isEnabled !== undefined ? Boolean(isEnabled) : true,
+      updatedBy: req.user._id
+    });
+
+    await AuditLog.create({
+      action: "BRANCH_CREATED",
+      performedBy: req.user._id,
+      performerName: req.user.fullName,
+      performerRole: req.user.role,
+      resourceType: "Branch",
+      resourceId: branch.code,
+      details: { code: branch.code, name: branch.name, seats: branch.seats }
+    }).catch(() => {});
+
+    return res.status(201).json({
+      success: true,
+      message: `Branch ${branch.code} created successfully.`,
+      branch: branch.toJSON()
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateBranch(req, res, next) {
+  try {
+    const { id } = req.params;
+    const { name, seats, semesters, hodName, accreditationStatus, isEnabled } = req.body;
+
+    const branch = await Branch.findById(id);
+    if (!branch) {
+      return res.status(404).json({ success: false, message: "Branch not found." });
+    }
+
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      if (cleanName.length < 3) {
+        return res.status(400).json({ success: false, message: "Department name must be at least 3 characters." });
+      }
+      branch.name = cleanName;
+    }
+    if (seats !== undefined) {
+      const seatNum = Number(seats);
+      if (!Number.isFinite(seatNum) || seatNum < 1 || seatNum > 1000) {
+        return res.status(400).json({ success: false, message: "Approved seats must be between 1 and 1000." });
+      }
+      branch.seats = seatNum;
+    }
+    if (semesters !== undefined) branch.semesters = String(semesters).trim();
+    if (hodName !== undefined) branch.hodName = String(hodName).trim();
+    if (accreditationStatus !== undefined) branch.accreditationStatus = String(accreditationStatus).trim();
+    if (isEnabled !== undefined) {
+      branch.isEnabled = Boolean(isEnabled);
+      if (!branch.isEnabled && branch.accreditationStatus === "Active & Accredited") {
+        branch.accreditationStatus = "Temporarily Disabled";
+      } else if (branch.isEnabled && branch.accreditationStatus === "Temporarily Disabled") {
+        branch.accreditationStatus = "Active & Accredited";
+      }
+    }
+    branch.updatedBy = req.user._id;
+    await branch.save();
+
+    await AuditLog.create({
+      action: "BRANCH_UPDATED",
+      performedBy: req.user._id,
+      performerName: req.user.fullName,
+      performerRole: req.user.role,
+      resourceType: "Branch",
+      resourceId: branch.code,
+      details: { code: branch.code, isEnabled: branch.isEnabled, seats: branch.seats }
+    }).catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      message: `Branch ${branch.code} updated successfully.`,
+      branch: branch.toJSON()
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteBranch(req, res, next) {
+  try {
+    const { id } = req.params;
+    const branch = await Branch.findById(id);
+    if (!branch) {
+      return res.status(404).json({ success: false, message: "Branch not found." });
+    }
+
+    const branchCode = branch.code;
+    const [studentsCount, subjectsCount, timetablesCount, assignmentsCount, feesCount] = await Promise.all([
+      StudentProfile.countDocuments({ branch: { $regex: `^${branchCode}$`, $options: "i" } }),
+      Subject.countDocuments({ branch: { $regex: `^${branchCode}$`, $options: "i" } }),
+      Timetable.countDocuments({ branch: { $regex: `^${branchCode}$`, $options: "i" } }),
+      Assignment.countDocuments({ branch: { $regex: `^${branchCode}$`, $options: "i" } }),
+      FeeRecord.countDocuments({ branch: { $regex: `^${branchCode}$`, $options: "i" } })
+    ]);
+
+    const totalDeps = studentsCount + subjectsCount + timetablesCount + assignmentsCount + feesCount;
+    if (totalDeps > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `Cannot delete branch "${branchCode}": ${studentsCount} student(s), ${subjectsCount} subject(s), ${timetablesCount} timetable(s), ${assignmentsCount} assignment(s), and ${feesCount} fee record(s) depend on it. Disable the branch instead.`
+      });
+    }
+
+    await Branch.findByIdAndDelete(id);
+
+    await AuditLog.create({
+      action: "BRANCH_DELETED",
+      performedBy: req.user._id,
+      performerName: req.user.fullName,
+      performerRole: req.user.role,
+      resourceType: "Branch",
+      resourceId: branchCode,
+      details: { code: branchCode, name: branch.name }
+    }).catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      message: `Branch ${branchCode} deleted successfully.`
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getRolePermissions(req, res, next) {
+  try {
+    let setting = await SystemSetting.findOne({ key: "rbac_role_permissions" }).lean();
+    if (!setting) {
+      setting = await SystemSetting.create({
+        key: "rbac_role_permissions",
+        value: DEFAULT_ROLE_PERMISSIONS,
+        category: "Security",
+        description: "Persisted Role-Based Access Control capability matrix"
+      });
+    }
+
+    const roleCountsAgg = await User.aggregate([
+      { $group: { _id: "$role", count: { $sum: 1 } } }
+    ]);
+    const roleCounts = {};
+    roleCountsAgg.forEach((r) => {
+      if (r._id) roleCounts[r._id] = r.count;
+    });
+
+    return res.status(200).json({
+      success: true,
+      permissions: Array.isArray(setting.value) ? setting.value : DEFAULT_ROLE_PERMISSIONS,
+      roleCounts,
+      updatedAt: setting.updatedAt
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateRolePermissions(req, res, next) {
+  try {
+    const { permissions } = req.body;
+    if (!Array.isArray(permissions) || permissions.length === 0) {
+      return res.status(400).json({ success: false, message: "Valid permissions matrix array is required." });
+    }
+
+    // Protect Admin & Principal core security rows from losing Admin access
+    const sanitized = permissions.map((row) => {
+      const nextRow = {
+        id: String(row.id || row.module || "").trim(),
+        module: String(row.module || "").trim(),
+        protectedAdmin: Boolean(row.protectedAdmin),
+        student: Boolean(row.student),
+        teacher: Boolean(row.teacher),
+        hod: Boolean(row.hod),
+        coordinator: Boolean(row.coordinator),
+        principal: Boolean(row.principal),
+        admin: true // Admin always retains system authority
+      };
+      if (nextRow.protectedAdmin) {
+        nextRow.student = false;
+        nextRow.teacher = false;
+        nextRow.hod = false;
+        nextRow.coordinator = false;
+      }
+      return nextRow;
+    });
+
+    const setting = await SystemSetting.findOneAndUpdate(
+      { key: "rbac_role_permissions" },
+      { value: sanitized, category: "Security", updatedBy: req.user._id },
+      { new: true, upsert: true }
+    );
+
+    await AuditLog.create({
+      action: "RBAC_PERMISSIONS_UPDATED",
+      performedBy: req.user._id,
+      performerName: req.user.fullName,
+      performerRole: req.user.role,
+      resourceType: "SystemSetting",
+      resourceId: "rbac_role_permissions",
+      details: { modulesUpdated: sanitized.length }
+    }).catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      message: "Role permissions saved and audit logged.",
+      permissions: setting.value
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createFeeRecord(req, res, next) {
+  try {
+    const { studentId, feeType, totalAmount, dueDate, semester, academicYear } = req.body;
+    if (!studentId || !totalAmount || Number(totalAmount) <= 0 || !dueDate) {
+      return res.status(400).json({ success: false, message: "Student ID, positive totalAmount, and dueDate are required." });
+    }
+
+    const student = await User.findById(studentId).lean();
+    if (!student || student.role !== "student") {
+      return res.status(404).json({ success: false, message: "Target student account not found." });
+    }
+
+    const profile = await StudentProfile.findOne({ userId: studentId }).lean();
+    const amountNum = Number(totalAmount);
+
+    const fee = await FeeRecord.create({
+      studentId,
+      enrollmentNo: profile?.enrollmentNo || `SVSU-${student._id.toString().slice(-6).toUpperCase()}`,
+      branch: profile?.branch || "CSE",
+      semester: semester || profile?.semester || "Semester 1",
+      academicYear: academicYear || "2024-2025",
+      feeType: feeType || "Tuition Fee",
+      totalAmount: amountNum,
+      paidAmount: 0,
+      dueAmount: amountNum,
+      dueDate: new Date(dueDate),
+      paymentStatus: new Date(dueDate) < new Date() ? "overdue" : "unpaid"
+    });
+
+    await AuditLog.create({
+      action: "FEE_RECORD_CREATED",
+      performedBy: req.user._id,
+      performerName: req.user.fullName,
+      performerRole: req.user.role,
+      resourceType: "FeeRecord",
+      resourceId: fee._id.toString(),
+      details: { studentId, feeType: fee.feeType, totalAmount: amountNum }
+    }).catch(() => {});
+
+    await Notification.create({
+      recipientId: studentId,
+      recipientRole: "student",
+      title: "New Fee Invoice Issued",
+      message: `${fee.feeType} invoice of ₹${amountNum.toLocaleString("en-IN")} (${fee.semester}) has been issued. Due by ${new Date(dueDate).toLocaleDateString("en-IN")}.`,
+      type: "info",
+      link: "#/dashboard/fees"
+    }).catch(() => {});
+
+    return res.status(201).json({
+      success: true,
+      message: "Fee invoice created and assigned to student.",
+      record: fee.toJSON()
     });
   } catch (error) {
     next(error);

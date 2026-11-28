@@ -1,0 +1,99 @@
+.cos-toast-viewport {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 380px;
+  width: calc(100vw - 32px);
+  pointer-events: none;
+}
+
+.cos-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: var(--bg-card, #ffffff);
+  color: var(--text-primary, #0b1f3b);
+  border: 1px solid var(--border-color, #dbeafe);
+  border-left: 4px solid var(--brand-orange, #ff7a00);
+  box-shadow: 0 12px 30px -6px rgba(11, 31, 59, 0.22);
+  animation: cosToastIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme="dark"] .cos-toast {
+  background: #102541;
+  color: #f8fafc;
+  border-color: #294565;
+}
+
+.cos-toast-success { border-left-color: #16a34a; }
+.cos-toast-error { border-left-color: #dc2626; }
+.cos-toast-warning { border-left-color: #ff7a00; }
+.cos-toast-info { border-left-color: #2563eb; }
+
+.cos-toast-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.cos-toast-success .cos-toast-icon { color: #16a34a; }
+.cos-toast-error .cos-toast-icon { color: #dc2626; }
+.cos-toast-warning .cos-toast-icon { color: #ff7a00; }
+.cos-toast-info .cos-toast-icon { color: #2563eb; }
+
+.cos-toast-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.cos-toast-title {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin-bottom: 2px;
+}
+
+.cos-toast-msg {
+  margin: 0;
+  font-size: 0.81rem;
+  line-height: 1.4;
+  color: var(--text-secondary, #475569);
+}
+
+[data-theme="dark"] .cos-toast-msg {
+  color: #cbd5e1;
+}
+
+.cos-toast-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted, #64748b);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cos-toast-close:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-primary, #0b1f3b);
+}
+
+@keyframes cosToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

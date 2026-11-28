@@ -3168,5 +3168,90 @@ export const authApi = {
 
   getScannedMarksheetUrl() {
     return `${API_BASE}/academic/scanned-marksheet`;
+  },
+
+  // ==========================================
+  // ADMIN BRANCH, RBAC & FEE MANAGEMENT
+  // ==========================================
+  async getBranches(params = {}) {
+    const q = new URLSearchParams(params).toString();
+    const res = await fetch(`${API_BASE}/academic/branches${q ? `?${q}` : ""}`, {
+      method: "GET",
+      headers: getAuthHeaders(),
+      credentials: "include"
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message || "Failed to load branches.");
+    return json;
+  },
+
+  async createBranch(payload) {
+    const res = await fetch(`${API_BASE}/academic/branches`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message || "Failed to create branch.");
+    return json;
+  },
+
+  async updateBranch(id, payload) {
+    const res = await fetch(`${API_BASE}/academic/branches/${id}`, {
+      method: "PUT",
+      headers: getAuthHeaders(),
+      credentials: "include",
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message || "Failed to update branch.");
+    return json;
+  },
+
+  async deleteBranch(id) {
+    const res = await fetch(`${API_BASE}/academic/branches/${id}`, {
+      method: "DELETE",
+      headers: getAuthHeaders(),
+      credentials: "include"
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message || "Failed to delete branch.");
+    return json;
+  },
+
+  async getRolePermissions() {
+    const res = await fetch(`${API_BASE}/academic/roles/permissions`, {
+      method: "GET",
+      headers: getAuthHeaders(),
+      credentials: "include"
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message || "Failed to load role permissions.");
+    return json;
+  },
+
+  async updateRolePermissions(permissions) {
+    const res = await fetch(`${API_BASE}/academic/roles/permissions`, {
+      method: "PUT",
+      headers: getAuthHeaders(),
+      credentials: "include",
+      body: JSON.stringify({ permissions })
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message || "Failed to update role permissions.");
+    return json;
+  },
+
+  async createFeeRecord(payload) {
+    const res = await fetch(`${API_BASE}/academic/fees`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      credentials: "include",
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message || "Failed to create fee invoice.");
+    return json;
   }
 };

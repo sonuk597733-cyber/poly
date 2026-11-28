@@ -33,6 +33,7 @@ import {
   Presentation
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODEvents.css";
 
@@ -49,6 +50,7 @@ const EVENT_CATEGORIES = [
 const TIME_FILTERS = ["ALL", "UPCOMING", "COMPLETED"];
 
 export default function HODEvents() {
+  const toast = useToast();
   // --- States ---
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -201,7 +203,7 @@ export default function HODEvents() {
   const handleSaveEvent = async (e) => {
     e.preventDefault();
     if (!formData.title.trim() || !formData.startDate || !formData.endDate) {
-      alert("Please provide the event title and start/end dates.");
+      toast.warning("Please provide the event title and start/end dates.");
       return;
     }
 
@@ -230,7 +232,7 @@ export default function HODEvents() {
         }
       }
     } catch (err) {
-      alert(err.message || "Error saving event.");
+      toast.error(err.message || "Error saving event.");
     } finally {
       setEventSubmitting(false);
     }
@@ -248,7 +250,7 @@ export default function HODEvents() {
         throw new Error(res?.message || "Failed to delete event.");
       }
     } catch (err) {
-      alert(err.message || "Error deleting event.");
+      toast.error(err.message || "Error deleting event.");
     } finally {
       setDeleting(false);
     }
@@ -257,7 +259,7 @@ export default function HODEvents() {
   // CSV Export
   const handleExportCSV = () => {
     if (filteredEvents.length === 0) {
-      alert("No events to export.");
+      toast.warning("No events to export.");
       return;
     }
 

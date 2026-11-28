@@ -92,7 +92,14 @@ import {
   updateSessionalMaxMarks,
   getSessionalAnalytics,
   getStudentSessionalResults,
-  getScannedMarksheet
+  getScannedMarksheet,
+  getBranches,
+  createBranch,
+  updateBranch,
+  deleteBranch,
+  getRolePermissions,
+  updateRolePermissions,
+  createFeeRecord
 } from "../controllers/academicController.js";
 import { protect, authorize } from "../middleware/authMiddleware.js";
 
@@ -337,6 +344,7 @@ router.delete(
 
 // Fees & Invoices
 router.get("/fees", getFees);
+router.post("/fees", authorize("admin", "principal", "hod"), createFeeRecord);
 router.post("/fees/pay", payFee);
 
 // Library & Book Circulation
@@ -495,5 +503,16 @@ router.delete(
   authorize("hod", "principal", "admin"),
   deletePlacement
 );
+
+// ==========================================
+// ADMIN BRANCH & RBAC MANAGEMENT ROUTES
+// ==========================================
+router.get("/branches", getBranches);
+router.post("/branches", authorize("admin", "principal"), createBranch);
+router.put("/branches/:id", authorize("admin", "principal"), updateBranch);
+router.delete("/branches/:id", authorize("admin", "principal"), deleteBranch);
+
+router.get("/roles/permissions", authorize("admin", "principal"), getRolePermissions);
+router.put("/roles/permissions", authorize("admin"), updateRolePermissions);
 
 export default router;

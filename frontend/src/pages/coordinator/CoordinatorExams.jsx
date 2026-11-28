@@ -6,12 +6,14 @@ import {
   AlertTriangle, FileText, CheckCheck, RefreshCw
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { ConfirmDialog } from "../../components/ui";
 import "./CoordinatorExams.css";
 
 const BRANCHES = ["All", "CSE", "Mechanical", "Electrical", "Civil", "ECE"];
 const SEMESTERS = ["All", "Semester 1", "Semester 2", "Semester 3", "Semester 4", "Semester 5", "Semester 6"];
 
 export default function CoordinatorExams({ showToast }) {
+  const [confirmBatch, setConfirmBatch] = useState(null);
   const [activeTab, setActiveTab] = useState("verification"); // "verification" | "schedule"
 
   // Verification State
@@ -75,11 +77,8 @@ export default function CoordinatorExams({ showToast }) {
   }, [pendingBatches, selectedBranch, selectedSemester, searchQuery]);
 
   // Action: Verify a batch
-  const handleVerifyBatch = async (batch) => {
-    if (!window.confirm(`Verify and approve marks batch for ${batch.subject} (${batch.totalStudents} candidates)? This will forward the batch to the HOD.`)) {
-      return;
-    }
-
+  const executeVerifyBatch = async (batch) => {
+    if (!batch) return;
     setActionInProgress(true);
     try {
       const res = await authApi.verifyExamMarksBatch({
@@ -91,6 +90,7 @@ export default function CoordinatorExams({ showToast }) {
       });
 
       showToast?.(res.message || `Successfully verified ${batch.subject} marks batch and notified HOD.`);
+      setConfirmBatch(null);
       setInspectingBatch(null);
       loadPendingMarks();
     } catch (err) {
@@ -98,6 +98,10 @@ export default function CoordinatorExams({ showToast }) {
     } finally {
       setActionInProgress(false);
     }
+  };
+
+  const handleVerifyBatch = (batch) => {
+    setConfirmBatch(batch);
   };
 
   // Open Return Dialog
@@ -543,6 +547,20 @@ export default function CoordinatorExams({ showToast }) {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmBatch)}
+        title="Verify Examination Marks Batch"
+        message={
+          confirmBatch
+            ? `Verify and approve marks batch for ${confirmBatch.subject} (${confirmBatch.totalStudents} candidates)? This will forward the batch to the HOD.`
+            : ""
+        }
+        confirmLabel="Verify & Forward to HOD"
+        variant="primary"
+        loading={actionInProgress}
+        onCancel={() => setConfirmBatch(null)}
+        onConfirm={() => executeVerifyBatch(confirmBatch)}
+      />
     </div>
   );
 }

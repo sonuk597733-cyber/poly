@@ -32,6 +32,7 @@ import {
   FileCheck
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
+import { useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODExaminations.css";
 
@@ -48,6 +49,7 @@ const SEMESTERS = [
 const STATUS_OPTIONS = ["ALL", "scheduled", "in-progress", "completed", "postponed", "cancelled"];
 
 export default function HODExaminations() {
+  const toast = useToast();
   // --- States ---
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -221,7 +223,7 @@ export default function HODExaminations() {
   const handleSaveSchedule = async (e) => {
     e.preventDefault();
     if (!formData.subjectName.trim() || !formData.subjectCode.trim() || !formData.examDate) {
-      alert("Please fill in subject name, code, and examination date.");
+      toast.warning("Please fill in subject name, code, and examination date.");
       return;
     }
 
@@ -247,7 +249,7 @@ export default function HODExaminations() {
         }
       }
     } catch (err) {
-      alert(err.message || "Error saving schedule.");
+      toast.error(err.message || "Error saving schedule.");
     } finally {
       setScheduleSubmitting(false);
     }
@@ -265,7 +267,7 @@ export default function HODExaminations() {
         throw new Error(res?.message || "Failed to delete exam schedule.");
       }
     } catch (err) {
-      alert(err.message || "Error deleting exam schedule.");
+      toast.error(err.message || "Error deleting exam schedule.");
     } finally {
       setDeleting(false);
     }
@@ -308,7 +310,7 @@ export default function HODExaminations() {
         throw new Error(res?.message || "Failed to update invigilation duty.");
       }
     } catch (err) {
-      alert(err.message || "Error saving duty update.");
+      toast.error(err.message || "Error saving duty update.");
     } finally {
       setDutySubmitting(false);
     }
@@ -317,7 +319,7 @@ export default function HODExaminations() {
   // CSV Export
   const handleExportCSV = () => {
     if (filteredSchedules.length === 0) {
-      alert("No examination datesheets to export.");
+      toast.warning("No examination datesheets to export.");
       return;
     }
 

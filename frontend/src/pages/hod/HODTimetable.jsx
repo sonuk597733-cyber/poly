@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { authApi } from "../../services/authApi";
 import OfficialCollegeTimetableGrid from "../../components/timetable/OfficialCollegeTimetableGrid";
+import { ConfirmDialog, useToast } from "../../components/ui";
 import "./HODTheme.css";
 import "./HODTimetable.css";
 
@@ -41,6 +42,8 @@ const SEMESTERS = [
 ];
 
 export default function HODTimetable({ currentUser }) {
+  const toast = useToast();
+  const [confirmState, setConfirmState] = useState({ open: false, mode: null });
   const deptBranch = currentUser?.department || "CSE";
   const [hodScope, setHodScope] = useState("department"); // "department" | "my_teaching"
   const [personalSchedule, setPersonalSchedule] = useState(null);
@@ -124,8 +127,7 @@ export default function HODTimetable({ currentUser }) {
   };
 
   // Workflow Approval Action
-  const handleApprove = async () => {
-    if (!window.confirm(`Approve timetable for ${deptBranch} ${semester}?`)) return;
+  const executeApprove = async () => {
     try {
       setActionLoading(true);
       const res = await authApi.handleTimetableWorkflow({
@@ -137,20 +139,25 @@ export default function HODTimetable({ currentUser }) {
         remarks: "Approved by Head of Department."
       });
       if (res.success) {
-        alert("Timetable approved successfully!");
+        toast.success("Timetable approved successfully!");
+        setConfirmState({ open: false, mode: null });
         loadTimetableData();
       }
     } catch (err) {
-      alert(err.message || "Approval failed.");
+      toast.error(err.message || "Approval failed.");
     } finally {
       setActionLoading(false);
     }
   };
 
+  const handleApprove = () => {
+    setConfirmState({ open: true, mode: "approve" });
+  };
+
   // Workflow Request Adjustments
   const handleRequestChanges = async () => {
     if (!rejectModal.remarks.trim()) {
-      alert("Please provide specific feedback/reasons for requested adjustments.");
+      toast.warning("Please provide specific feedback/reasons for requested adjustments.");
       return;
     }
     try {
@@ -164,25 +171,19 @@ export default function HODTimetable({ currentUser }) {
         remarks: rejectModal.remarks
       });
       if (res.success) {
-        alert("Returned to Coordinator with feedback.");
+        toast.success("Returned to Coordinator with feedback.");
         setRejectModal({ open: false, remarks: "" });
         loadTimetableData();
       }
     } catch (err) {
-      alert(err.message || "Failed to submit change request.");
+      toast.error(err.message || "Failed to submit change request.");
     } finally {
       setActionLoading(false);
     }
   };
 
   // Official Publication
-  const handlePublish = async () => {
-    if (conflicts.blockingErrors?.length > 0) {
-      alert("Cannot publish: Schedule contains blocking conflict errors.");
-      return;
-    }
-    if (!window.confirm(`Publish official timetable for ${deptBranch} ${semester}? This will immediately update student and faculty portals.`)) return;
-
+  const executePublish = async () => {
     try {
       setActionLoading(true);
       const res = await authApi.publishTimetable({
@@ -193,14 +194,23 @@ export default function HODTimetable({ currentUser }) {
         changeNotes: `Official publication authorized by HOD for ${deptBranch} ${semester}`
       });
       if (res.success) {
-        alert("Timetable officially published!");
+        toast.success("Timetable officially published!");
+        setConfirmState({ open: false, mode: null });
         loadTimetableData();
       }
     } catch (err) {
-      alert(err.message || "Publication failed.");
+      toast.error(err.message || "Publication failed.");
     } finally {
       setActionLoading(false);
     }
+  };
+
+  const handlePublish = () => {
+    if (conflicts.blockingErrors?.length > 0) {
+      toast.error("Cannot publish: Schedule contains blocking conflict errors.");
+      return;
+    }
+    setConfirmState({ open: true, mode: "publish" });
   };
 
   const currentDayDoc = scheduleDays.find(
@@ -665,6 +675,20 @@ export default function HODTimetable({ currentUser }) {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmState.open}
+        title={confirmState.mode === "publish" ? "Publish Official Timetable" : "Approve Timetable"}
+        message={
+          confirmState.mode === "publish"
+            ? `Publish official timetable for ${deptBranch} ${semester}? This will immediately update student and faculty portals.`
+            : `Approve timetable for ${deptBranch} ${semester}?`
+        }
+        confirmLabel={confirmState.mode === "publish" ? "Publish Timetable" : "Approve"}
+        variant="primary"
+        loading={actionLoading}
+        onCancel={() => setConfirmState({ open: false, mode: null })}
+        onConfirm={() => (confirmState.mode === "publish" ? executePublish() : executeApprove())}
+      />
     </div>
   );
 }
