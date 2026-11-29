@@ -116,20 +116,26 @@ export async function fetchSupportedFlashModels(apiKey) {
           /flash/i.test(m.name || "")
       )
       .map((m) => String(m.name).replace(/^models\//, ""))
-      .filter((name) => !/thinking|exp|pro/i.test(name));
+      .filter(
+        (name) =>
+          !/thinking|exp|pro|tts|image|audio|vision|robotics|computer-use|live|embedding|aqa|custom/i.test(
+            name
+          )
+      );
 
-    // Prefer stable 2.5-flash / 2.0-flash / flash-lite models first
+    // Prefer stable GA text-chat Flash/Flash-Lite models first, deprioritizing preview models
     models.sort((a, b) => {
-      const rank = (n) =>
-        n === "gemini-2.5-flash"
-          ? 0
-          : n === "gemini-2.5-flash-lite"
-          ? 1
-          : n === "gemini-2.0-flash"
-          ? 2
-          : n === "gemini-2.0-flash-lite"
-          ? 3
-          : 4;
+      const rank = (n) => {
+        if (n === "gemini-2.5-flash") return 0;
+        if (n === "gemini-2.5-flash-lite") return 1;
+        if (n === "gemini-flash-latest") return 2;
+        if (n === "gemini-2.0-flash") return 3;
+        if (n === "gemini-2.0-flash-lite") return 4;
+        if (n === "gemini-1.5-flash") return 5;
+        if (n === "gemini-1.5-flash-8b") return 6;
+        if (/preview/i.test(n)) return 20;
+        return 10;
+      };
       return rank(a) - rank(b);
     });
 
@@ -359,10 +365,10 @@ export async function generateGeminiReply({
     result = await callGeminiEndpoint(apiKey, configuredModel, payload);
   }
 
-  // If configured model is unavailable/retired (404/400), try up to 3 verified supported Flash models
+  // If configured model is unavailable/retired (404/400), try up to 5 verified supported text-chat Flash models
   if (!result.ok && result.reason === "model_unavailable") {
     const supported = await fetchSupportedFlashModels(apiKey);
-    const candidates = supported.filter((m) => m !== configuredModel).slice(0, 3);
+    const candidates = supported.filter((m) => m !== configuredModel).slice(0, 5);
     for (const altModel of candidates) {
       result = await callGeminiEndpoint(apiKey, altModel, payload);
       if (result.ok || result.reason !== "model_unavailable") break;

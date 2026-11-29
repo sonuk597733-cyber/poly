@@ -533,6 +533,72 @@ test("Security audit: blocks history prompt injection, spoofed names, other stud
   assert.equal(body.success, false);
 });
 
+test("POST /api/ai/chat skips preview-tts/image models and falls through 404 on configured model to supported Flash model", async () => {
+  clearResponseCache();
+  resetGeminiDiagnostics();
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevModel = process.env.GEMINI_MODEL;
+  const prevFetch = globalThis.fetch;
+  const attemptedUrls = [];
+
+  try {
+    process.env.GEMINI_API_KEY = "test_dummy_key_not_real";
+    process.env.GEMINI_MODEL = "gemini-2.0-flash";
+
+    globalThis.fetch = async (url) => {
+      attemptedUrls.push(String(url));
+      if (String(url).endsWith("/v1beta/models")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: "models/gemini-2.5-flash-preview-tts", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.5-flash-image", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (String(url).includes("gemini-2.0-flash:generateContent")) {
+        return new Response(JSON.stringify({ error: { message: "Model not found" } }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (String(url).includes("gemini-2.5-flash-lite:generateContent")) {
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "जावास्क्रिप्ट एक प्रोग्रामिंग भाषा है।" }] } }]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("Unexpected model", { status: 400 });
+    };
+
+    const res = await request(app)
+      .post("/api/ai/chat")
+      .send({ message: "Explain JavaScript in simple Hindi" });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.provider, "gemini");
+    assert.equal(res.body.language, "hi");
+    assert.match(res.body.reply, /जावास्क्रिप्ट/);
+    assert.ok(attemptedUrls.some((u) => u.includes("gemini-2.0-flash:generateContent")));
+    assert.ok(attemptedUrls.some((u) => u.includes("gemini-2.5-flash-lite:generateContent")));
+    assert.ok(!attemptedUrls.some((u) => u.includes("preview-tts:generateContent")));
+    assert.ok(!attemptedUrls.some((u) => u.includes("flash-image:generateContent")));
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+    if (prevModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = prevModel;
+    resetGeminiDiagnostics();
+    clearResponseCache();
+  }
+});
+
 test("Admin AI endpoints reject unauthenticated requests", async () => {
   const endpoints = [
     ["get", "/api/ai/admin/stats"],
