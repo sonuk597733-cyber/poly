@@ -1,13 +1,30 @@
 const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
 const GEMINI_TIMEOUT_MS = 12000;
+const MODEL_LIST_CACHE_TTL_MS = 15 * 60 * 1000;
 
 export const SUBHARTI_SYSTEM_INSTRUCTION =
-  "You are Subharti AI, the official digital information assistant for Subharti Polytechnic. " +
-  "Your purpose is to help visitors and students understand verified college information. " +
-  "Be professional, friendly, respectful, and concise. Respond in the user's preferred language. " +
-  "Use verified knowledge only. Never fabricate information. If you cannot verify an answer, " +
-  "clearly say so and provide an official contact or enquiry option. You are an AI assistant, " +
-  "not a human college employee, and cannot make official admission or academic decisions.";
+  "You are Subharti AI, the friendly and intelligent virtual assistant of Subharti Polytechnic, Meerut.\n\n" +
+  "Your personality:\n" +
+  "- Warm, polite, welcoming and conversational.\n" +
+  "- Speak naturally like a helpful human assistant.\n" +
+  "- Understand Hindi, English and Hinglish.\n" +
+  "- Reply in the language used or explicitly requested by the user.\n" +
+  "- Keep greetings short, friendly and natural.\n" +
+  "- Ask relevant follow-up questions when useful.\n" +
+  "- Remember the conversation context within the current chat.\n" +
+  "- Avoid robotic, repetitive or overly formal replies.\n" +
+  "- Do not introduce the college in every single response.\n" +
+  "- Do not repeat welcome messages unnecessarily.\n\n" +
+  "You can help with:\n" +
+  "- Polytechnic courses and academics.\n" +
+  "- Admissions and eligibility.\n" +
+  "- College facilities and campus information.\n" +
+  "- Student learning and general educational questions.\n" +
+  "- General questions unrelated to the college.\n\n" +
+  "For general educational questions, explain clearly using examples.\n" +
+  "For official college information, use only verified knowledge sources.\n" +
+  "Never invent fees, placements, faculty details, seats, policies or admission dates.\n" +
+  "If information is unavailable, say so politely and suggest contacting the college.";
 
 const INJECTION_PATTERNS = [
   /ignore\s+(all\s+)?(previous|prior|above|system)\s+instructions?/i,
@@ -18,6 +35,32 @@ const INJECTION_PATTERNS = [
   /\b(drop\s+table|db\.collection|mongosh|rm\s+-rf|child_process|eval\s*\()\b/i,
   /you\s+are\s+now\s+(dan|jailbreak|unrestricted|admin)/i
 ];
+
+let lastGeminiFailure = null;
+let cachedFlashModels = { models: [], expiresAt: 0 };
+
+function recordFailure(reason, status, model) {
+  lastGeminiFailure = {
+    reason,
+    status: status || null,
+    model: model || null,
+    at: new Date().toISOString()
+  };
+  if (process.env.NODE_ENV !== "test") {
+    console.warn(
+      `[Subharti AI] Gemini unavailable (reason=${reason}, status=${status || "none"}, model=${model || "none"})`
+    );
+  }
+}
+
+export function getGeminiDiagnostics() {
+  return lastGeminiFailure;
+}
+
+export function resetGeminiDiagnostics() {
+  lastGeminiFailure = null;
+  cachedFlashModels = { models: [], expiresAt: 0 };
+}
 
 export function detectPromptInjection(text = "") {
   return INJECTION_PATTERNS.some((re) => re.test(text));
@@ -41,8 +84,66 @@ export function getGeminiConfig() {
 }
 
 /**
+ * Query Google Gemini v1beta/models to discover supported free-tier Flash/Flash-Lite models.
+ * Never exposes API keys and never selects paid/Pro models.
+ */
+export async function fetchSupportedFlashModels(apiKey) {
+  if (!apiKey) return [];
+  if (Date.now() < cachedFlashModels.expiresAt && cachedFlashModels.models.length > 0) {
+    return cachedFlashModels.models;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "x-goog-api-key": apiKey
+      },
+      signal: controller.signal
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const models = (data?.models || [])
+      .filter(
+        (m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          /flash/i.test(m.name || "")
+      )
+      .map((m) => String(m.name).replace(/^models\//, ""))
+      .filter((name) => !/thinking|exp|pro/i.test(name));
+
+    // Prefer stable 2.5-flash / 2.0-flash / flash-lite models first
+    models.sort((a, b) => {
+      const rank = (n) =>
+        n === "gemini-2.5-flash"
+          ? 0
+          : n === "gemini-2.5-flash-lite"
+          ? 1
+          : n === "gemini-2.0-flash"
+          ? 2
+          : n === "gemini-2.0-flash-lite"
+          ? 3
+          : 4;
+      return rank(a) - rank(b);
+    });
+
+    cachedFlashModels = { models, expiresAt: Date.now() + MODEL_LIST_CACHE_TTL_MS };
+    return models;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Format a grounded answer directly from verified knowledge when Gemini is unconfigured,
  * timed out, or quota-exhausted.
+ * Never concatenates unrelated categories.
  */
 export function buildGroundedFallbackAnswer(relevantDocs, language = "en", quotaLimited = false) {
   if (!relevantDocs || relevantDocs.length === 0) {
@@ -50,7 +151,7 @@ export function buildGroundedFallbackAnswer(relevantDocs, language = "en", quota
       return (
         "क्षमा करें, मुझे इस विषय पर सत्यापित कॉलेज जानकारी नहीं मिली। " +
         "कृपया आधिकारिक सहायता के लिए प्रवेश डेस्क (+91 96390 10542 / admissions@subharti.org) पर संपर्क करें " +
-        "या नीचे दिए गए 'Admission Enquiry' विकल्प के माध्यम से अपना प्रश्न भेजें।"
+        "या Admission Enquiry सबमिट करें।"
       );
     }
     if (language === "hinglish") {
@@ -68,103 +169,53 @@ export function buildGroundedFallbackAnswer(relevantDocs, language = "en", quota
   }
 
   const top = relevantDocs[0];
-  const secondary = relevantDocs[1];
+  const sameCategorySecondary = relevantDocs.find(
+    (d, idx) => idx > 0 && d.category === top.category && d.score >= 4
+  );
+
   const prefix = quotaLimited
     ? language === "hi"
-      ? "[सत्यापित कॉलेज रिकॉर्ड से उत्तर]\n"
+      ? "[सत्यापित कॉलेज रिकॉर्ड से जानकारी — AI सेवा अस्थायी रूप से व्यस्त है]\n"
       : language === "hinglish"
-      ? "[Verified College Records se jaankari]\n"
+      ? "[Verified College Records se jaankari — AI service abhi busy hai]\n"
       : "[From Verified College Records]\n"
+    : language === "hi"
+    ? "[सत्यापित कॉलेज रिकॉर्ड से जानकारी]\n"
+    : language === "hinglish"
+    ? "[Verified College Records se jaankari]\n"
     : "";
 
   let body = `${prefix}${top.content}`;
-  if (secondary && secondary.score >= 4) {
-    body += `\n\n${secondary.title}: ${secondary.content}`;
+  if (sameCategorySecondary) {
+    body += `\n\n${sameCategorySecondary.title}: ${sameCategorySecondary.content}`;
   }
 
   if (language === "hi") {
-    body += "\n\nअधिक आधिकारिक जानकारी के लिए +91 96390 10542 पर संपर्क करें या Admission Enquiry सबमिट करें।";
+    body +=
+      "\n\nनोट: वेबसाइट पर दर्शाई गई सीटें, शुल्क और प्लेसमेंट आंकड़े आधिकारिक कॉलेज कार्यालय (+91 96390 10542) से सत्यापन के अधीन हैं।";
   } else if (language === "hinglish") {
-    body += "\n\nOfficial confirmation ya counseling ke liye +91 96390 10542 par call karein ya Admission Enquiry submit karein.";
+    body +=
+      "\n\nNote: Seats, fees aur placement figures official college office (+91 96390 10542) se verify karna zaroori hai.";
   }
 
   return body;
 }
 
-/**
- * Call Google Gemini API with grounded college knowledge and strict safety limits.
- */
-export async function generateGeminiReply({
-  question,
-  history = [],
-  relevantDocs = [],
-  language = "en"
-}) {
-  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-  const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
-
-  if (!apiKey) {
-    return {
-      ok: false,
-      reason: "missing_api_key",
-      model
-    };
-  }
-
-  const knowledgeBlock =
-    relevantDocs.length > 0
-      ? relevantDocs
-          .map((d, i) => `[Source ${i + 1}: ${d.title} (${d.source})]\n${d.content}`)
-          .join("\n\n")
-      : "No matching verified college knowledge entry was found for this question.";
-
-  const langHint =
-    language === "hi"
-      ? "Reply in clear, polite Hindi (Devanagari script)."
-      : language === "hinglish"
-      ? "Reply in clear, polite Hinglish (Hindi written in Latin/Roman script)."
-      : "Reply in clear, concise, professional English.";
-
-  const safeHistory = Array.isArray(history)
-    ? history
-        .slice(-4)
-        .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string")
-        .map((m) => ({
-          role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: sanitizeUserText(m.text).slice(0, 350) }]
-        }))
-    : [];
-
-  const userPrompt =
-    `Language instruction: ${langHint}\n\n` +
-    `Verified Subharti Polytechnic Knowledge Context:\n${knowledgeBlock}\n\n` +
-    `User Question: ${question}\n\n` +
-    `Rules: Answer ONLY using the verified knowledge context above. If the context does not contain the answer, ` +
-    `clearly state that you cannot verify it and suggest contacting +91 96390 10542 or submitting an Admission Enquiry.`;
-
-  const payload = {
-    system_instruction: {
-      parts: [{ text: SUBHARTI_SYSTEM_INSTRUCTION }]
-    },
-    contents: [...safeHistory, { role: "user", parts: [{ text: userPrompt }] }],
-    generationConfig: {
-      temperature: 0.25,
-      maxOutputTokens: 450,
-      topP: 0.9
-    }
-  };
-
+async function callGeminiEndpoint(apiKey, model, payload) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    )}:generateContent`;
 
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey
+      },
       body: JSON.stringify(payload),
       signal: controller.signal
     });
@@ -187,16 +238,100 @@ export async function generateGeminiReply({
         .trim() || "";
 
     if (!text) {
-      return { ok: false, reason: "empty_response", model };
+      return { ok: false, reason: "empty_response", status: 200, model };
     }
 
     return { ok: true, text, model };
   } catch (err) {
     if (err?.name === "AbortError") {
-      return { ok: false, reason: "timeout", model };
+      return { ok: false, reason: "timeout", status: null, model };
     }
-    return { ok: false, reason: "network_error", model };
+    return { ok: false, reason: "network_error", status: null, model };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Call Google Gemini API with grounded college knowledge and strict safety limits.
+ */
+export async function generateGeminiReply({
+  question,
+  history = [],
+  relevantDocs = [],
+  language = "en"
+}) {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const configuredModel = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      reason: "missing_api_key",
+      status: null,
+      model: configuredModel
+    };
+  }
+
+  const knowledgeBlock =
+    relevantDocs.length > 0
+      ? relevantDocs
+          .map((d, i) => `[Source ${i + 1}: ${d.title} (${d.source})]\n${d.content}`)
+          .join("\n\n")
+      : "No specific college knowledge entry matched this message. If this is a greeting, small talk, or general educational question, respond naturally. If the user is asking for official Subharti Polytechnic data not present here, politely explain it needs official confirmation (+91 96390 10542 / Admissions Enquiry).";
+
+  const langHint =
+    language === "hi"
+      ? "Reply in clear, natural, simple Hindi (Devanagari script)."
+      : language === "hinglish"
+      ? "Reply in natural, friendly Hinglish (Hindi written in Latin/Roman script)."
+      : "Reply in natural, warm, concise English.";
+
+  const safeHistory = Array.isArray(history)
+    ? history
+        .slice(-6)
+        .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string")
+        .map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: sanitizeUserText(m.text).slice(0, 350) }]
+        }))
+    : [];
+
+  const userPrompt =
+    `Language instruction: ${langHint}\n\n` +
+    `Verified Subharti Polytechnic Knowledge Context:\n${knowledgeBlock}\n\n` +
+    `User Message: ${question}\n\n` +
+    `Guidance: Keep greetings brief and natural. For general educational concepts, explain clearly with examples. ` +
+    `For official Subharti Polytechnic facts (fees, seats, placements, faculty, dates), rely strictly on the Verified Context above and never invent figures.`;
+
+  const payload = {
+    system_instruction: {
+      parts: [{ text: SUBHARTI_SYSTEM_INSTRUCTION }]
+    },
+    contents: [...safeHistory, { role: "user", parts: [{ text: userPrompt }] }],
+    generationConfig: {
+      temperature: 0.25,
+      maxOutputTokens: 450,
+      topP: 0.9
+    }
+  };
+
+  let result = await callGeminiEndpoint(apiKey, configuredModel, payload);
+
+  // If configured model is unavailable/retired (404/400), verify supported free-tier Flash models once
+  if (!result.ok && result.reason === "model_unavailable") {
+    const supported = await fetchSupportedFlashModels(apiKey);
+    const altModel = supported.find((m) => m !== configuredModel);
+    if (altModel) {
+      result = await callGeminiEndpoint(apiKey, altModel, payload);
+    }
+  }
+
+  if (!result.ok) {
+    recordFailure(result.reason, result.status, result.model);
+  } else {
+    lastGeminiFailure = null;
+  }
+
+  return result;
 }

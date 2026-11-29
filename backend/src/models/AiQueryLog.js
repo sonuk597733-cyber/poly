@@ -30,9 +30,13 @@ const aiQueryLogSchema = new mongoose.Schema(
     },
     provider: {
       type: String,
-      enum: ["gemini", "cache", "knowledge_fallback", "quota_fallback", "guardrail"],
+      enum: ["gemini", "cache", "greeting", "knowledge_fallback", "quota_fallback", "guardrail"],
       required: true,
       index: true
+    },
+    fallbackReason: {
+      type: String,
+      default: null
     },
     model: {
       type: String,

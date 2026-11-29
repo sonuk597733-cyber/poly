@@ -22,9 +22,9 @@ export const BASELINE_KNOWLEDGE = [
     category: "courses",
     title: "Engineering Diploma Programs & Branches",
     content:
-      "Subharti Polytechnic offers 5 AICTE-approved 3-Year (6-Semester) Diploma programs (and 2-Year Lateral Entry): 1) Computer Science & Engineering (CSE) - 60 seats, avg placement ₹ 4.8 LPA; 2) Mechanical Engineering (ME) - 60 seats, avg placement ₹ 4.2 LPA; 3) Electrical Engineering (EE) - 60 seats, avg placement ₹ 4.4 LPA; 4) Civil Engineering (CE) - 60 seats, avg placement ₹ 4.0 LPA; 5) Electronics & Communication Engineering (ECE) - 60 seats, avg placement ₹ 4.3 LPA.",
+      "Subharti Polytechnic offers 5 AICTE-approved 3-Year (6-Semester) Diploma programs (and 2-Year Lateral Entry): 1) Computer Science & Engineering (CSE); 2) Mechanical Engineering (ME); 3) Electrical Engineering (EE); 4) Civil Engineering (CE); 5) Electronics & Communication Engineering (ECE). Website showcase figures list 60 seats per branch and average placements between ₹ 4.0–₹ 6.4 LPA (requiring official office verification).",
     keywords: ["courses", "branches", "programs", "diploma", "cse", "computer science", "mechanical", "electrical", "civil", "electronics", "ece", "seats", "duration"],
-    source: "Academic Programs",
+    source: "Academic Programs (Verify with Admissions)",
     isFaq: true
   },
   {
@@ -200,13 +200,16 @@ export function clearResponseCache() {
 }
 
 /**
- * Detect user language preference: Hindi (Devanagari), Hinglish, or English.
+ * Detect user language preference: Hindi (Devanagari or explicit Hindi request), Hinglish, or English.
  */
 export function detectLanguage(text = "") {
   if (/[\u0900-\u097F]/.test(text)) {
     return "hi";
   }
-  const hinglishMarkers = /\b(kya|hai|kaise|kitna|kitni|milega|chahiye|batao|bataiye|karna|hota|hoti|fees|kahan|kab|kaun|bhai|sir|madam|mera|meri|mere|aap|hum|krna|hoga|nahi|nhi|haan|ji|ke liye|mein|me)\b/i;
+  if (/\b(in\s+simple\s+hindi|explain\s+in\s+hindi|in\s+hindi|hindi\s+mein|hindi\s+me)\b/i.test(text)) {
+    return "hi";
+  }
+  const hinglishMarkers = /\b(kya|hai|kaise|kitna|kitni|milega|chahiye|batao|bataiye|samjhao|samjhaiye|karna|hota|hoti|fees|kahan|kab|kaun|bhai|sir|madam|mera|meri|mere|aap|hum|krna|hoga|nahi|nhi|haan|ji|ke liye|mein|me|namaste)\b/i;
   if (hinglishMarkers.test(text)) {
     return "hinglish";
   }

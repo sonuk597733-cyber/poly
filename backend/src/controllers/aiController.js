@@ -15,6 +15,7 @@ import {
   detectPromptInjection,
   generateGeminiReply,
   getGeminiConfig,
+  getGeminiDiagnostics,
   sanitizeUserText
 } from "../services/ai/geminiService.js";
 import {
@@ -36,6 +37,34 @@ async function safeCreateLog(payload) {
   }
 }
 
+const CONVERSATIONAL_PATTERN =
+  /^(hi+|hello+|hey+|helo+|hlo+|namaste|namaskar|pranam|kaise\s+ho\??|how\s+are\s+you\??|hi,?\s*how\s+are\s+you\??|good\s+(morning|afternoon|evening)|thanks?|thank\s+you|dhanyawad|shukriya|bye+|goodbye|see\s+you|सुप्रभात|नमस्ते|नमस्कार|धन्यवाद)[!.,\s?]*$/i;
+
+function isConversationalSmallTalk(text = "") {
+  return CONVERSATIONAL_PATTERN.test(text.trim());
+}
+
+function buildSmallTalkFallback(message = "", language = "en") {
+  const lower = message.toLowerCase();
+  if (/thank|dhanyawad|shukriya|धन्यवाद/i.test(lower)) {
+    if (language === "hi") return "आपका स्वागत है! यदि कोई और प्रश्न हो तो बेझिझक पूछें।";
+    if (language === "hinglish") return "You're welcome! Agar aur koi sawal ho toh zaroor poochein.";
+    return "You're welcome! Let me know if there's anything else I can help you with.";
+  }
+  if (/bye|goodbye|see you/i.test(lower)) {
+    if (language === "hi") return "अलविदा! सुभारती पॉलिटेक्निक में आपकी रुचि के लिए धन्यवाद।";
+    if (language === "hinglish") return "Bye! Subharti Polytechnic se judne ke liye dhanyawad. Phir milenge!";
+    return "Goodbye! Feel free to reach out anytime you have questions about Subharti Polytechnic.";
+  }
+  if (/[\u0900-\u097F]/.test(message)) {
+    return "नमस्ते! सुभारती पॉलिटेक्निक में आपका स्वागत है। मैं आपकी क्या सहायता कर सकता हूँ?";
+  }
+  if (/namaste|namaskar|pranam|kaise/i.test(lower) || language === "hinglish") {
+    return "Namaste! Main theek hoon, shukriya! Aap bataiye, aaj main Subharti Polytechnic ke baare mein aapki kya madad kar sakta hoon?";
+  }
+  return "Hi there! I'm Subharti AI. How can I help you today with Subharti Polytechnic courses, admissions, or campus info?";
+}
+
 /**
  * GET /api/ai/health
  */
@@ -46,7 +75,8 @@ export async function getAiHealth(_req, res) {
     service: "Subharti AI Assistant",
     geminiConfigured: cfg.configured,
     model: cfg.model,
-    mode: cfg.configured ? "gemini_grounded" : "verified_knowledge_fallback"
+    mode: cfg.configured ? "gemini_grounded" : "verified_knowledge_fallback",
+    diagnostics: getGeminiDiagnostics()
   });
 }
 
@@ -75,6 +105,7 @@ export async function postChat(req, res) {
   const language = detectLanguage(message);
   const userRole = req.user?.role || "public";
   const isAuthenticated = Boolean(req.user);
+  const isSmallTalk = isConversationalSmallTalk(message);
 
   // 1. Prompt injection defense
   if (detectPromptInjection(message)) {
@@ -148,9 +179,10 @@ export async function postChat(req, res) {
     });
   }
 
-  // 3. Check FAQ/verified cache
+  // 3. Check FAQ/verified cache (only for non-conversational, single-turn college queries)
+  const hasHistory = Array.isArray(req.body?.history) && req.body.history.length > 0;
   const cacheKey = normalizeCacheKey(message, language);
-  const cached = getCachedAnswer(cacheKey);
+  const cached = !isSmallTalk && !hasHistory ? getCachedAnswer(cacheKey) : null;
   if (cached) {
     const logId = await safeCreateLog({
       userRole,
@@ -176,15 +208,15 @@ export async function postChat(req, res) {
     });
   }
 
-  // 4. Retrieve verified Subharti Polytechnic knowledge
-  const relevantDocs = await retrieveRelevantKnowledge(message, 4);
+  // 4. Retrieve verified Subharti Polytechnic knowledge (skip for pure small talk)
+  const relevantDocs = isSmallTalk ? [] : await retrieveRelevantKnowledge(message, 4);
   const sources = [...new Set(relevantDocs.map((d) => d.source).filter(Boolean))];
   const hasRelevantKnowledge = relevantDocs.length > 0;
 
   let reply = "";
   let provider = "knowledge_fallback";
   let modelUsed = "none";
-  let needsEscalation = !hasRelevantKnowledge;
+  let needsEscalation = false;
 
   const geminiRes = await generateGeminiReply({
     question: message,
@@ -197,22 +229,27 @@ export async function postChat(req, res) {
     reply = geminiRes.text;
     provider = "gemini";
     modelUsed = geminiRes.model;
+    needsEscalation =
+      /cannot verify|official confirmation|contact the.*office|96390 10542/i.test(reply);
   } else {
     const isQuota = geminiRes.reason === "quota_exhausted";
     provider = isQuota ? "quota_fallback" : "knowledge_fallback";
     modelUsed = geminiRes.model || "none";
-    reply = buildGroundedFallbackAnswer(relevantDocs, language, isQuota);
+    if (isSmallTalk) {
+      reply = buildSmallTalkFallback(message, language);
+      needsEscalation = false;
+    } else {
+      reply = buildGroundedFallbackAnswer(relevantDocs, language, isQuota);
+      needsEscalation =
+        !hasRelevantKnowledge ||
+        /cannot verify|could not find verified|available nahi|सत्यापित कॉलेज जानकारी नहीं मिली/i.test(
+          reply
+        );
+    }
   }
 
-  if (
-    !hasRelevantKnowledge ||
-    /cannot verify|could not find verified|available nahi|सत्यापित कॉलेज जानकारी नहीं मिली/i.test(reply)
-  ) {
-    needsEscalation = true;
-  }
-
-  // Cache clean grounded answers (never cache error/empty states)
-  if (reply && hasRelevantKnowledge) {
+  // Cache only verified knowledge responses (never cache greetings/small talk or errors)
+  if (reply && hasRelevantKnowledge && !isSmallTalk) {
     setCachedAnswer(cacheKey, { reply, sources, needsEscalation, model: modelUsed });
   }
 
@@ -225,6 +262,7 @@ export async function postChat(req, res) {
     provider,
     model: modelUsed,
     groundedSources: sources,
+    fallbackReason: geminiRes.ok ? null : geminiRes.reason || null,
     unanswered: !hasRelevantKnowledge,
     escalated: needsEscalation,
     latencyMs: Date.now() - startedAt
