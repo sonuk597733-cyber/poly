@@ -21,6 +21,9 @@ import { ROOT_UPLOADS_DIR, BACKEND_UPLOADS_DIR } from "./utils/uploadPaths.js";
 
 const app = express();
 
+// Trust Render's single reverse-proxy hop for accurate req.ip and express-rate-limit
+app.set("trust proxy", 1);
+
 // 1. Security Headers
 app.use(
   helmet({

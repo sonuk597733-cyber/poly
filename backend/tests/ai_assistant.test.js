@@ -4,7 +4,11 @@ import request from "supertest";
 import app from "../src/app.js";
 import { authorize } from "../src/middleware/authMiddleware.js";
 import { clearResponseCache } from "../src/services/ai/knowledgeBase.js";
-import { getGeminiDiagnostics, resetGeminiDiagnostics } from "../src/services/ai/geminiService.js";
+import {
+  fetchSupportedFlashModels,
+  getGeminiDiagnostics,
+  resetGeminiDiagnostics
+} from "../src/services/ai/geminiService.js";
 
 test("GET /api/ai/health returns safe status without exposing secrets", async () => {
   const res = await request(app).get("/api/ai/health");
@@ -588,6 +592,132 @@ test("POST /api/ai/chat skips preview-tts/image models and falls through 404 on 
     assert.ok(attemptedUrls.some((u) => u.includes("gemini-2.5-flash-lite:generateContent")));
     assert.ok(!attemptedUrls.some((u) => u.includes("preview-tts:generateContent")));
     assert.ok(!attemptedUrls.some((u) => u.includes("flash-image:generateContent")));
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+    if (prevModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = prevModel;
+    resetGeminiDiagnostics();
+    clearResponseCache();
+  }
+});
+
+test("Regression: trust proxy=1, preview exclusion, timeout fallback, and non-overwriting attempt diagnostics", async () => {
+  clearResponseCache();
+  resetGeminiDiagnostics();
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevModel = process.env.GEMINI_MODEL;
+  const prevFetch = globalThis.fetch;
+
+  try {
+    // 1. Express trust proxy is 1 and handles X-Forwarded-For cleanly
+    assert.equal(app.get("trust proxy"), 1);
+    const proxyRes = await request(app)
+      .get("/api/ai/health")
+      .set("X-Forwarded-For", "203.0.113.9");
+    assert.equal(proxyRes.status, 200);
+
+    // 2. Preview and specialized models are excluded from fetchSupportedFlashModels
+    process.env.GEMINI_API_KEY = "test_dummy_key_not_real";
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          models: [
+            { name: "models/gemini-2.5-flash-preview-05-20", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-2.5-flash-preview-tts", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-2.5-flash-native-audio-dialog", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-2.0-flash-lite", supportedGenerationMethods: ["generateContent"] }
+          ]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    const filtered = await fetchSupportedFlashModels(process.env.GEMINI_API_KEY);
+    assert.deepEqual(filtered, ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]);
+
+    // 3. Timeout on configured model falls through to verified GA model
+    resetGeminiDiagnostics();
+    process.env.GEMINI_MODEL = "gemini-2.5-flash-lite";
+    globalThis.fetch = async (url) => {
+      if (String(url).endsWith("/v1beta/models")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.0-flash-lite", supportedGenerationMethods: ["generateContent"] }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (String(url).includes("gemini-2.5-flash-lite:generateContent")) {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        throw err;
+      }
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "Hello from 2.0-flash-lite!" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const timeoutFallbackRes = await request(app)
+      .post("/api/ai/chat")
+      .set("X-Forwarded-For", "203.0.113.9")
+      .send({ message: "Hello" });
+    assert.equal(timeoutFallbackRes.status, 200);
+    assert.equal(timeoutFallbackRes.body.provider, "gemini");
+    assert.match(timeoutFallbackRes.body.reply, /2\.0-flash-lite/);
+
+    // 4. All 3 attempts fail -> diagnostics.attempts preserves all 3 without overwriting or leaking keys
+    clearResponseCache();
+    resetGeminiDiagnostics();
+    let generateCount = 0;
+    globalThis.fetch = async (url) => {
+      if (String(url).endsWith("/v1beta/models")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.0-flash-lite", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-1.5-flash", supportedGenerationMethods: ["generateContent"] }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      generateCount += 1;
+      if (String(url).includes("gemini-2.5-flash-lite")) {
+        return new Response(JSON.stringify({ error: { message: "Not found key=AIzaSecretLeakTest123" } }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (String(url).includes("gemini-2.5-flash")) {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        throw err;
+      }
+      return new Response(JSON.stringify({ error: { message: "Unsupported" } }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
+    };
+
+    const allFailRes = await request(app).post("/api/ai/chat").send({ message: "What is AI?" });
+    assert.equal(allFailRes.status, 200);
+    assert.equal(allFailRes.body.provider, "knowledge_fallback");
+    assert.equal(generateCount, 3);
+    const diag = getGeminiDiagnostics();
+    assert.equal(diag.attempts.length, 3);
+    assert.equal(diag.attempts[0].model, "gemini-2.5-flash-lite");
+    assert.equal(diag.attempts[0].status, 404);
+    assert.doesNotMatch(diag.attempts[0].detail, /AIzaSecretLeakTest123/);
+    assert.equal(diag.attempts[1].model, "gemini-2.5-flash");
+    assert.equal(diag.attempts[1].reason, "timeout");
+    assert.equal(diag.attempts[2].model, "gemini-2.0-flash-lite");
+    assert.equal(diag.attempts[2].status, 400);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;

@@ -1,5 +1,7 @@
-const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
-const GEMINI_TIMEOUT_MS = 12000;
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite";
+const GEMINI_TIMEOUT_MS = Math.min(30000, Math.max(5000, Number(process.env.GEMINI_TIMEOUT_MS) || 20000));
+const OVERALL_GEMINI_BUDGET_MS = 25000;
+const MAX_TOTAL_ATTEMPTS = 3;
 const MODEL_LIST_CACHE_TTL_MS = 15 * 60 * 1000;
 
 export const SUBHARTI_SYSTEM_INSTRUCTION =
@@ -39,18 +41,34 @@ const INJECTION_PATTERNS = [
 let lastGeminiFailure = null;
 let cachedFlashModels = { models: [], expiresAt: 0 };
 
-function recordFailure(reason, status, model, detail = null) {
-  const safeDetail = detail ? String(detail).replace(/AIza[0-9A-Za-z\-_]+/g, "[REDACTED]").slice(0, 160) : null;
+function sanitizeDetail(detail) {
+  return detail
+    ? String(detail).replace(/AIza[0-9A-Za-z\-_]+/g, "[REDACTED]").slice(0, 160)
+    : null;
+}
+
+function recordFailure(reason, status, model, detail = null, attempts = []) {
+  const safeDetail = sanitizeDetail(detail);
+  const safeAttempts = attempts.map((a) => ({
+    model: a.model || null,
+    status: a.status ?? null,
+    reason: a.reason || null,
+    durationMs: typeof a.durationMs === "number" ? a.durationMs : null,
+    detail: sanitizeDetail(a.detail)
+  }));
+
   lastGeminiFailure = {
     reason,
     status: status || null,
     model: model || null,
     detail: safeDetail,
+    attempts: safeAttempts,
     at: new Date().toISOString()
   };
+
   if (process.env.NODE_ENV !== "test") {
     console.warn(
-      `[Subharti AI] Gemini unavailable (reason=${reason}, status=${status || "none"}, model=${model || "none"}${safeDetail ? `, detail=${safeDetail}` : ""})`
+      `[Subharti AI] Gemini unavailable (reason=${reason}, status=${status || "none"}, model=${model || "none"}, attempts=${JSON.stringify(safeAttempts)})`
     );
   }
 }
@@ -118,22 +136,21 @@ export async function fetchSupportedFlashModels(apiKey) {
       .map((m) => String(m.name).replace(/^models\//, ""))
       .filter(
         (name) =>
-          !/thinking|exp|pro|tts|image|audio|vision|robotics|computer-use|live|embedding|aqa|custom/i.test(
+          !/thinking|exp|pro|tts|image|audio|vision|robotics|computer-use|live|embedding|aqa|custom|dialog|preview/i.test(
             name
           )
       );
 
-    // Prefer stable GA text-chat Flash/Flash-Lite models first, deprioritizing preview models
+    // Prefer stable GA text-chat Flash-Lite and Flash models
     models.sort((a, b) => {
       const rank = (n) => {
-        if (n === "gemini-2.5-flash") return 0;
-        if (n === "gemini-2.5-flash-lite") return 1;
-        if (n === "gemini-flash-latest") return 2;
+        if (n === "gemini-2.5-flash-lite") return 0;
+        if (n === "gemini-2.5-flash") return 1;
+        if (n === "gemini-2.0-flash-lite") return 2;
         if (n === "gemini-2.0-flash") return 3;
-        if (n === "gemini-2.0-flash-lite") return 4;
+        if (n === "gemini-flash-latest") return 4;
         if (n === "gemini-1.5-flash") return 5;
         if (n === "gemini-1.5-flash-8b") return 6;
-        if (/preview/i.test(n)) return 20;
         return 10;
       };
       return rank(a) - rank(b);
@@ -209,9 +226,11 @@ export function buildGroundedFallbackAnswer(relevantDocs, language = "en", quota
   return body;
 }
 
-async function callGeminiEndpoint(apiKey, model, payload) {
+async function callGeminiEndpoint(apiKey, model, payload, timeoutMs = GEMINI_TIMEOUT_MS) {
+  const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  const effectiveTimeout = Math.max(1000, timeoutMs);
+  const timer = setTimeout(() => controller.abort(), effectiveTimeout);
 
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -228,21 +247,23 @@ async function callGeminiEndpoint(apiKey, model, payload) {
       signal: controller.signal
     });
 
+    const durationMs = Date.now() - startedAt;
+
     if (response.status === 429) {
       const errJson = await response.json().catch(() => null);
-      return { ok: false, reason: "quota_exhausted", status: 429, model, detail: errJson?.error?.message };
+      return { ok: false, reason: "quota_exhausted", status: 429, model, durationMs, detail: errJson?.error?.message };
     }
     if (response.status === 401 || response.status === 403) {
       const errJson = await response.json().catch(() => null);
-      return { ok: false, reason: "auth_error", status: response.status, model, detail: errJson?.error?.message };
+      return { ok: false, reason: "auth_error", status: response.status, model, durationMs, detail: errJson?.error?.message };
     }
     if (response.status === 404 || response.status === 400) {
       const errJson = await response.json().catch(() => null);
-      return { ok: false, reason: "model_unavailable", status: response.status, model, detail: errJson?.error?.message };
+      return { ok: false, reason: "model_unavailable", status: response.status, model, durationMs, detail: errJson?.error?.message };
     }
     if (!response.ok) {
       const errJson = await response.json().catch(() => null);
-      return { ok: false, reason: "api_error", status: response.status, model, detail: errJson?.error?.message };
+      return { ok: false, reason: "api_error", status: response.status, model, durationMs, detail: errJson?.error?.message };
     }
 
     const data = await response.json();
@@ -253,15 +274,16 @@ async function callGeminiEndpoint(apiKey, model, payload) {
         .trim() || "";
 
     if (!text) {
-      return { ok: false, reason: "empty_response", status: 200, model };
+      return { ok: false, reason: "empty_response", status: 200, model, durationMs };
     }
 
-    return { ok: true, text, model };
+    return { ok: true, text, model, durationMs };
   } catch (err) {
+    const durationMs = Date.now() - startedAt;
     if (err?.name === "AbortError") {
-      return { ok: false, reason: "timeout", status: null, model };
+      return { ok: false, reason: "timeout", status: null, model, durationMs, detail: `Timed out after ${GEMINI_TIMEOUT_MS}ms` };
     }
-    return { ok: false, reason: "network_error", status: null, model };
+    return { ok: false, reason: "network_error", status: null, model, durationMs, detail: err?.message || "Network error" };
   } finally {
     clearTimeout(timer);
   }
@@ -357,26 +379,45 @@ export async function generateGeminiReply({
     }
   };
 
-  let result = await callGeminiEndpoint(apiKey, configuredModel, payload);
+  const overallStartedAt = Date.now();
+  const remainingBudget = () => OVERALL_GEMINI_BUDGET_MS - (Date.now() - overallStartedAt);
 
-  // Bounded single retry for transient 503/500/network errors
-  if (!result.ok && (result.status === 503 || result.reason === "network_error")) {
+  const attempts = [];
+  let result = await callGeminiEndpoint(apiKey, configuredModel, payload, Math.min(GEMINI_TIMEOUT_MS, remainingBudget()));
+  if (!result.ok) attempts.push(result);
+
+  // Bounded single retry for transient 503/network errors within total attempt & time budget
+  if (
+    !result.ok &&
+    attempts.length < MAX_TOTAL_ATTEMPTS &&
+    remainingBudget() >= 4000 &&
+    (result.status === 503 || result.reason === "network_error")
+  ) {
     await new Promise((r) => setTimeout(r, 350));
-    result = await callGeminiEndpoint(apiKey, configuredModel, payload);
+    result = await callGeminiEndpoint(apiKey, configuredModel, payload, Math.min(GEMINI_TIMEOUT_MS, remainingBudget()));
+    if (!result.ok) attempts.push(result);
   }
 
-  // If configured model is unavailable/retired (404/400), try up to 5 verified supported text-chat Flash models
-  if (!result.ok && result.reason === "model_unavailable") {
+  // Fallback to verified GA text-chat Flash models on model_unavailable OR timeout (max 3 total attempts & within time budget)
+  if (
+    !result.ok &&
+    attempts.length < MAX_TOTAL_ATTEMPTS &&
+    remainingBudget() >= 4000 &&
+    (result.reason === "model_unavailable" || result.reason === "timeout")
+  ) {
     const supported = await fetchSupportedFlashModels(apiKey);
-    const candidates = supported.filter((m) => m !== configuredModel).slice(0, 5);
+    const candidates = supported.filter((m) => m !== configuredModel);
     for (const altModel of candidates) {
-      result = await callGeminiEndpoint(apiKey, altModel, payload);
-      if (result.ok || result.reason !== "model_unavailable") break;
+      if (attempts.length >= MAX_TOTAL_ATTEMPTS || remainingBudget() < 4000) break;
+      result = await callGeminiEndpoint(apiKey, altModel, payload, Math.min(GEMINI_TIMEOUT_MS, remainingBudget()));
+      if (result.ok) break;
+      attempts.push(result);
+      if (result.reason !== "model_unavailable" && result.reason !== "timeout") break;
     }
   }
 
   if (!result.ok) {
-    recordFailure(result.reason, result.status, result.model, result.detail);
+    recordFailure(result.reason, result.status, result.model, result.detail, attempts);
   } else {
     lastGeminiFailure = null;
   }
