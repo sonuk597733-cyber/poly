@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import Home from "./pages/Home";
+import PublicSubpage from "./pages/PublicSubpage";
 import Register from "./pages/Register";
 import Login from "./pages/Login";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -45,6 +46,24 @@ function parseHashRoute() {
   if (/^#\/students/i.test(rawHash)) {
     return { view: "students" };
   }
+  if (/^#\/faculty-profiles/i.test(rawHash)) {
+    return { view: "public-subpage", page: "faculty-profiles" };
+  }
+  if (/^#\/curriculum/i.test(rawHash)) {
+    return { view: "public-subpage", page: "curriculum" };
+  }
+  if (/^#\/(360-tour|campus-tour-360)/i.test(rawHash)) {
+    return { view: "public-subpage", page: "360-tour" };
+  }
+  if (/^#\/(life-labs|facilities)/i.test(rawHash)) {
+    return { view: "public-subpage", page: "life-labs" };
+  }
+  if (/^#\/(fees-aid|fee-calculator)/i.test(rawHash)) {
+    return { view: "public-subpage", page: "fees-aid" };
+  }
+  if (/^#\/(admissions|admission)/i.test(rawHash)) {
+    return { view: "public-subpage", page: "admissions" };
+  }
   if (/^#\/faculty/i.test(rawHash)) {
     return { view: "faculty" };
   }
@@ -80,6 +99,18 @@ function App() {
       window.location.hash = "#/students";
     } else if (targetView === "faculty") {
       window.location.hash = "#/faculty";
+    } else if (targetView === "faculty-profiles") {
+      window.location.hash = "#/faculty-profiles";
+    } else if (targetView === "curriculum") {
+      window.location.hash = "#/curriculum";
+    } else if (targetView === "360-tour") {
+      window.location.hash = "#/360-tour";
+    } else if (targetView === "life-labs") {
+      window.location.hash = "#/life-labs";
+    } else if (targetView === "fees-aid") {
+      window.location.hash = "#/fees-aid";
+    } else if (targetView === "admissions") {
+      window.location.hash = "#/admissions";
     } else if (targetView === "student-profile") {
       window.location.hash = `#/students/${query}`;
     } else {
@@ -148,6 +179,10 @@ function App() {
           initialTab="student-profile"
           initialStudentId={route.studentId}
         />
+      )}
+
+      {route.view === "public-subpage" && (
+        <PublicSubpage page={route.page} onNavigate={navigate} />
       )}
 
       {route.view === "home" && <Home onNavigate={navigate} />}
