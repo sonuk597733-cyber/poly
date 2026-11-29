@@ -729,6 +729,79 @@ test("Regression: trust proxy=1, preview exclusion, timeout fallback, and non-ov
   }
 });
 
+test("Regression: deprecated 2.5-flash-lite 404 falls back to 3.5-flash-lite/3.8-flash ahead of gemini-flash-latest", async () => {
+  clearResponseCache();
+  resetGeminiDiagnostics();
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevModel = process.env.GEMINI_MODEL;
+  const prevFetch = globalThis.fetch;
+
+  try {
+    process.env.GEMINI_API_KEY = "test_dummy_key_not_real";
+    process.env.GEMINI_MODEL = "gemini-2.5-flash-lite";
+    const calledModels = [];
+
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.endsWith("/v1beta/models")) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: "models/gemini-flash-latest", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.includes("gemini-2.5-flash-lite:generateContent")) {
+        calledModels.push("gemini-2.5-flash-lite");
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: "This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite"
+            }
+          }),
+          { status: 404, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (u.includes("gemini-3.5-flash-lite:generateContent")) {
+        calledModels.push("gemini-3.5-flash-lite");
+        return new Response(
+          JSON.stringify({ candidates: [{ content: { parts: [{ text: "JavaScript ek programming language hai." }] } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`Unexpected fallback model called: ${u}`);
+    };
+
+    const ranked = await fetchSupportedFlashModels(process.env.GEMINI_API_KEY);
+    assert.deepEqual(ranked, [
+      "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-2.5-flash",
+      "gemini-flash-latest"
+    ]);
+
+    const res = await request(app).post("/api/ai/chat").send({ message: "Explain JavaScript in simple Hindi" });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.provider, "gemini");
+    assert.match(res.body.reply, /JavaScript/);
+    assert.deepEqual(calledModels, ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]);
+    assert.equal(getGeminiDiagnostics(), null);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+    if (prevModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = prevModel;
+    resetGeminiDiagnostics();
+    clearResponseCache();
+  }
+});
+
 test("Admin AI endpoints reject unauthenticated requests", async () => {
   const endpoints = [
     ["get", "/api/ai/admin/stats"],

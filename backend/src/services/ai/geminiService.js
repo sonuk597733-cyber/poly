@@ -1,4 +1,4 @@
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const GEMINI_TIMEOUT_MS = Math.min(30000, Math.max(5000, Number(process.env.GEMINI_TIMEOUT_MS) || 20000));
 const OVERALL_GEMINI_BUDGET_MS = 25000;
 const MAX_TOTAL_ATTEMPTS = 3;
@@ -141,17 +141,21 @@ export async function fetchSupportedFlashModels(apiKey) {
           )
       );
 
-    // Prefer stable GA text-chat Flash-Lite and Flash models
+    // Prefer current GA text-chat Flash-Lite and Flash models; deprioritize deprecated 2.x and hanging -latest aliases
     models.sort((a, b) => {
       const rank = (n) => {
-        if (n === "gemini-2.5-flash-lite") return 0;
-        if (n === "gemini-2.5-flash") return 1;
-        if (n === "gemini-2.0-flash-lite") return 2;
-        if (n === "gemini-2.0-flash") return 3;
-        if (n === "gemini-flash-latest") return 4;
-        if (n === "gemini-1.5-flash") return 5;
-        if (n === "gemini-1.5-flash-8b") return 6;
-        return 10;
+        if (n === "gemini-3.5-flash-lite") return 0;
+        if (n === "gemini-3.8-flash") return 1;
+        if (/^gemini-3(\.\d+)?-flash-lite$/i.test(n)) return 2;
+        if (/^gemini-3(\.\d+)?-flash$/i.test(n)) return 3;
+        if (n === "gemini-2.5-flash-lite") return 4;
+        if (n === "gemini-2.5-flash") return 5;
+        if (n === "gemini-2.0-flash-lite") return 6;
+        if (n === "gemini-2.0-flash") return 7;
+        if (n === "gemini-1.5-flash") return 8;
+        if (n === "gemini-1.5-flash-8b") return 9;
+        if (n === "gemini-flash-latest" || n === "gemini-flash-lite-latest") return 15;
+        return 12;
       };
       return rank(a) - rank(b);
     });
