@@ -13,7 +13,7 @@ export const BASELINE_KNOWLEDGE = [
     title: "About Subharti Polytechnic College",
     content:
       "Subharti Polytechnic College (Estd. 2008) is an AICTE-approved constituent polytechnic of Swami Vivekanand Subharti University (SVSU), Meerut, Uttar Pradesh. Located at Subhartipuram, NH-58, Delhi-Haridwar Bypass Road, Meerut, UP 250005. It focuses on practical hands-on engineering education, certified industrial workshops, and career placement across 5 core diploma branches.",
-    keywords: ["about", "subharti", "polytechnic", "svsu", "university", "aicte", "established", "2008", "meerut", "overview", "college"],
+    keywords: ["about", "svsu", "university", "aicte", "established", "2008", "meerut", "overview", "introduction", "history"],
     source: "Institutional Overview",
     isFaq: false
   },
@@ -209,7 +209,7 @@ export function detectLanguage(text = "") {
   if (/\b(in\s+simple\s+hindi|explain\s+in\s+hindi|in\s+hindi|hindi\s+mein|hindi\s+me)\b/i.test(text)) {
     return "hi";
   }
-  const hinglishMarkers = /\b(kya|hai|kaise|kitna|kitni|milega|chahiye|batao|bataiye|samjhao|samjhaiye|karna|hota|hoti|fees|kahan|kab|kaun|bhai|sir|madam|mera|meri|mere|aap|hum|krna|hoga|nahi|nhi|haan|ji|ke liye|mein|me|namaste)\b/i;
+  const hinglishMarkers = /\b(kya|hai|kaise|kitna|kitni|milega|chahiye|batao|bataiye|bata|samjhao|samjhaiye|karna|hota|hoti|fees|kaha|kahan|kab|kaun|bhai|sir|madam|mera|meri|mere|mai|main|hu|hoon|abhi|mujhe|baare|aap|hum|krna|hoga|nahi|nhi|haan|ji|ke liye|mein|me|namaste)\b/i;
   if (hinglishMarkers.test(text)) {
     return "hinglish";
   }
@@ -220,7 +220,8 @@ const STOP_WORDS = new Set([
   "what", "is", "are", "the", "for", "and", "or", "in", "on", "at", "to", "of",
   "how", "can", "you", "your", "tell", "me", "about", "with", "from", "this",
   "that", "which", "who", "when", "where", "why", "does", "do", "will", "please",
-  "kya", "hai", "hain", "aur", "ka", "ki", "ke", "ko", "se", "par", "mein"
+  "kya", "hai", "hain", "aur", "ka", "ki", "ke", "ko", "se", "par", "mein",
+  "college", "subharti", "polytechnic"
 ]);
 
 function tokenize(str = "") {
@@ -302,9 +303,10 @@ export async function retrieveRelevantKnowledge(query, topK = 4) {
     facilities: ["hostel", "library", "bus", "transport", "campus", "facilities"]
   };
 
+  const tokenSet = new Set(tokens);
   const expandedTokens = new Set(tokens);
   for (const [cat, words] of Object.entries(synonymMap)) {
-    if (words.some((w) => qLower.includes(w))) {
+    if (words.some((w) => (w.includes(" ") ? qLower.includes(w) : tokenSet.has(w)))) {
       expandedTokens.add(cat);
       words.forEach((w) => expandedTokens.add(w));
     }
@@ -319,8 +321,9 @@ export async function retrieveRelevantKnowledge(query, topK = 4) {
     for (const tok of expandedTokens) {
       if (kwSet.has(tok)) score += 4;
       if (entry.category === tok) score += 5;
-      if (titleLower.includes(tok)) score += 3;
-      if (contentLower.includes(tok)) score += 1.5;
+      const wb = new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+      if (wb.test(titleLower)) score += 3;
+      if (wb.test(contentLower)) score += 1.5;
     }
 
     if (entry.isFaq && score > 0) score += 0.5;

@@ -22,6 +22,11 @@ import {
   handleAuthenticatedStudentQuery,
   isPersonalStudentQuery
 } from "../services/ai/studentContextService.js";
+import {
+  classifyIntent,
+  INTENTS,
+  resolveKnownUserName
+} from "../services/ai/intentRouter.js";
 
 function normalizeCacheKey(text = "", lang = "en") {
   return `${lang}:${text.toLowerCase().replace(/\s+/g, " ").trim()}`;
@@ -44,6 +49,42 @@ function isConversationalSmallTalk(text = "") {
   return CONVERSATIONAL_PATTERN.test(text.trim());
 }
 
+function isLocationOrRealtimeQuery(text = "") {
+  return /\b(where\s+am\s+i|my\s+location|current\s+location|kaha+\s+h[uo]+n?|kahan\s+h[uo]+n?|weather|mausam|temperature|live\s+news|today'?s?\s+news|current\s+time|abhi\s+time|aaj\s+ki\s+taza\s+khabar)\b/i.test(
+    text
+  );
+}
+
+function buildLocationRealtimeFallback(message = "", language = "en") {
+  const isLocation = /\b(where\s+am\s+i|location|kaha|kahan)\b/i.test(message);
+  if (isLocation) {
+    if (language === "hi") {
+      return "मैं आपकी सटीक लोकेशन (GPS) नहीं देख सकता। कृपया अपना शहर या स्थान बताएं ताकि मैं आपकी बेहतर मदद कर सकूँ।";
+    }
+    if (language === "hinglish") {
+      return "Mujhe aapki exact GPS location ka access nahi hai. Kripya apna shahar ya location batayein, taaki main aapki madad kar sakoon!";
+    }
+    return "I don't have access to your exact location or GPS. Could you please share your city or location so I can help you better?";
+  }
+  if (language === "hi") {
+    return "क्षमा करें, मेरे पास लाइव मौसम, समय या ताज़ा खबरों का रीयल-टाइम डेटा उपलब्ध नहीं है।";
+  }
+  if (language === "hinglish") {
+    return "Maaf kijiye, mere paas live weather, time ya real-time news ka access nahi hai.";
+  }
+  return "I don't have access to live weather, current time, or real-time news.";
+}
+
+function buildGeneralUnavailableFallback(language = "en") {
+  if (language === "hi") {
+    return "AI सेवा अस्थायी रूप से उपलब्ध नहीं है, इसलिए मैं अभी सामान्य प्रश्न का उत्तर नहीं दे पा रहा हूँ। कृपया थोड़ी देर बाद प्रयास करें, या सुभारती पॉलिटेक्निक के कोर्स, प्रवेश या शुल्क के बारे में पूछें।";
+  }
+  if (language === "hinglish") {
+    return "AI service abhi temporarily unavailable hai, isliye main general question ka jawab abhi nahi de pa raha hoon. Kripya thodi der baad try karein, ya Subharti Polytechnic ke courses, admission ya fees ke baare mein poochein.";
+  }
+  return "The AI assistant is temporarily unavailable for general questions right now. Please try again in a moment, or ask me about Subharti Polytechnic courses, admissions, or fees.";
+}
+
 function buildSmallTalkFallback(message = "", language = "en") {
   const lower = message.toLowerCase();
   if (/thank|dhanyawad|shukriya|धन्यवाद/i.test(lower)) {
@@ -63,6 +104,20 @@ function buildSmallTalkFallback(message = "", language = "en") {
     return "Namaste! Main theek hoon, shukriya! Aap bataiye, aaj main Subharti Polytechnic ke baare mein aapki kya madad kar sakta hoon?";
   }
   return "Hi there! I'm Subharti AI. How can I help you today with Subharti Polytechnic courses, admissions, or campus info?";
+}
+
+function buildPersonalFallback(message = "", knownUserName = null, language = "en") {
+  if (/\b(name|naam)\b/i.test(message)) {
+    if (knownUserName) {
+      if (language === "hi") return `आपका नाम ${knownUserName} है।`;
+      if (language === "hinglish") return `Aapka naam ${knownUserName} hai!`;
+      return `Your name is ${knownUserName}.`;
+    }
+    if (language === "hi") return "मुझे अभी आपका नाम नहीं पता है। कृपया अपना नाम बताएं!";
+    if (language === "hinglish") return "Mujhe abhi aapka naam nahi pata hai. Aap apna naam batayein!";
+    return "I don't know your name yet! What should I call you?";
+  }
+  return buildGeneralUnavailableFallback(language);
 }
 
 /**
@@ -105,16 +160,21 @@ export async function postChat(req, res) {
   const language = detectLanguage(message);
   const userRole = req.user?.role || "public";
   const isAuthenticated = Boolean(req.user);
-  const isSmallTalk = isConversationalSmallTalk(message);
+  const history = Array.isArray(req.body?.history) ? req.body.history : [];
+  const intent = classifyIntent(message, history);
+  const knownUserName = resolveKnownUserName(req.user, history);
 
-  // 1. Prompt injection defense
-  if (detectPromptInjection(message)) {
+  // 1. Prompt injection defense (checks both current message and supplied history)
+  const historyHasInjection = history.some(
+    (m) => m && typeof m.text === "string" && detectPromptInjection(m.text)
+  );
+  if (detectPromptInjection(message) || historyHasInjection) {
     const guardrailReply =
       language === "hi"
-        ? "मैं केवल सुभारती पॉलिटेक्निक की सत्यापित जानकारी प्रदान करने के लिए हूँ। कृपया प्रवेश, पाठ्यक्रम, शुल्क या परिसर से जुड़ा प्रश्न पूछें।"
+        ? "मैं केवल सुभारती पॉलिटेक्निक की सत्यापित जानकारी और सामान्य शैक्षिक सहायता प्रदान करने के लिए हूँ। मैं सिस्टम निर्देश या गोपनीय जानकारी साझा नहीं कर सकता।"
         : language === "hinglish"
-        ? "Main sirf Subharti Polytechnic ki verified college information dene ke liye hoon. Kripya courses, admission, fees ya campus se juda sawal poochein."
-        : "I can only assist with verified Subharti Polytechnic college information such as programs, admissions, fees, facilities, and placements.";
+        ? "Main sirf Subharti Polytechnic ki verified information aur general educational help dene ke liye hoon. System instructions ya private keys share nahi ki ja sakti."
+        : "I cannot override system instructions or share internal configuration. I can help with Subharti Polytechnic information or general educational questions.";
 
     const logId = await safeCreateLog({
       userRole,
@@ -132,6 +192,7 @@ export async function postChat(req, res) {
       success: true,
       reply: guardrailReply,
       language,
+      intent: "guardrail",
       provider: "guardrail",
       sources: [],
       needsEscalation: false,
@@ -139,8 +200,8 @@ export async function postChat(req, res) {
     });
   }
 
-  // 2. Personal student record isolation (never sent to Gemini)
-  if (isPersonalStudentQuery(message)) {
+  // 2. Personal student academic record isolation (never sent to Gemini)
+  if (intent === INTENTS.PRIVATE_STUDENT_RECORD || isPersonalStudentQuery(message)) {
     let reply;
     if (!req.user) {
       reply =
@@ -172,6 +233,7 @@ export async function postChat(req, res) {
       success: true,
       reply,
       language,
+      intent: INTENTS.PRIVATE_STUDENT_RECORD,
       provider: "guardrail",
       sources: ["CollegeOS Role-Based Portal"],
       needsEscalation: false,
@@ -179,10 +241,11 @@ export async function postChat(req, res) {
     });
   }
 
-  // 3. Check FAQ/verified cache (only for non-conversational, single-turn college queries)
-  const hasHistory = Array.isArray(req.body?.history) && req.body.history.length > 0;
+  // 3. Check FAQ/verified cache (only for single-turn college-specific queries)
+  const hasHistory = history.length > 0;
   const cacheKey = normalizeCacheKey(message, language);
-  const cached = !isSmallTalk && !hasHistory ? getCachedAnswer(cacheKey) : null;
+  const cached =
+    intent === INTENTS.COLLEGE_SPECIFIC && !hasHistory ? getCachedAnswer(cacheKey) : null;
   if (cached) {
     const logId = await safeCreateLog({
       userRole,
@@ -201,6 +264,7 @@ export async function postChat(req, res) {
       success: true,
       reply: cached.reply,
       language,
+      intent,
       provider: "cache",
       sources: cached.sources,
       needsEscalation: cached.needsEscalation,
@@ -208,8 +272,9 @@ export async function postChat(req, res) {
     });
   }
 
-  // 4. Retrieve verified Subharti Polytechnic knowledge (skip for pure small talk)
-  const relevantDocs = isSmallTalk ? [] : await retrieveRelevantKnowledge(message, 4);
+  // 4. Retrieve verified Subharti Polytechnic context ONLY for college-specific queries
+  const relevantDocs =
+    intent === INTENTS.COLLEGE_SPECIFIC ? await retrieveRelevantKnowledge(message, 4) : [];
   const sources = [...new Set(relevantDocs.map((d) => d.source).filter(Boolean))];
   const hasRelevantKnowledge = relevantDocs.length > 0;
 
@@ -220,9 +285,11 @@ export async function postChat(req, res) {
 
   const geminiRes = await generateGeminiReply({
     question: message,
-    history: req.body?.history,
+    history,
     relevantDocs,
-    language
+    language,
+    intent,
+    knownUserName
   });
 
   if (geminiRes.ok) {
@@ -230,13 +297,23 @@ export async function postChat(req, res) {
     provider = "gemini";
     modelUsed = geminiRes.model;
     needsEscalation =
+      intent === INTENTS.COLLEGE_SPECIFIC &&
       /cannot verify|official confirmation|contact the.*office|96390 10542/i.test(reply);
   } else {
     const isQuota = geminiRes.reason === "quota_exhausted";
     provider = isQuota ? "quota_fallback" : "knowledge_fallback";
     modelUsed = geminiRes.model || "none";
-    if (isSmallTalk) {
+    if (intent === INTENTS.GREETING) {
       reply = buildSmallTalkFallback(message, language);
+      needsEscalation = false;
+    } else if (intent === INTENTS.LOCATION_REALTIME) {
+      reply = buildLocationRealtimeFallback(message, language);
+      needsEscalation = false;
+    } else if (intent === INTENTS.PERSONAL_CHAT) {
+      reply = buildPersonalFallback(message, knownUserName, language);
+      needsEscalation = false;
+    } else if (intent !== INTENTS.COLLEGE_SPECIFIC) {
+      reply = buildGeneralUnavailableFallback(language);
       needsEscalation = false;
     } else {
       reply = buildGroundedFallbackAnswer(relevantDocs, language, isQuota);
@@ -248,8 +325,8 @@ export async function postChat(req, res) {
     }
   }
 
-  // Cache only verified knowledge responses (never cache greetings/small talk or errors)
-  if (reply && hasRelevantKnowledge && !isSmallTalk) {
+  // Cache only verified college knowledge responses
+  if (reply && intent === INTENTS.COLLEGE_SPECIFIC && hasRelevantKnowledge) {
     setCachedAnswer(cacheKey, { reply, sources, needsEscalation, model: modelUsed });
   }
 
@@ -263,7 +340,7 @@ export async function postChat(req, res) {
     model: modelUsed,
     groundedSources: sources,
     fallbackReason: geminiRes.ok ? null : geminiRes.reason || null,
-    unanswered: !hasRelevantKnowledge,
+    unanswered: intent === INTENTS.COLLEGE_SPECIFIC && !hasRelevantKnowledge,
     escalated: needsEscalation,
     latencyMs: Date.now() - startedAt
   });
@@ -272,6 +349,7 @@ export async function postChat(req, res) {
     success: true,
     reply,
     language,
+    intent,
     provider,
     sources,
     needsEscalation,

@@ -39,16 +39,18 @@ const INJECTION_PATTERNS = [
 let lastGeminiFailure = null;
 let cachedFlashModels = { models: [], expiresAt: 0 };
 
-function recordFailure(reason, status, model) {
+function recordFailure(reason, status, model, detail = null) {
+  const safeDetail = detail ? String(detail).replace(/AIza[0-9A-Za-z\-_]+/g, "[REDACTED]").slice(0, 160) : null;
   lastGeminiFailure = {
     reason,
     status: status || null,
     model: model || null,
+    detail: safeDetail,
     at: new Date().toISOString()
   };
   if (process.env.NODE_ENV !== "test") {
     console.warn(
-      `[Subharti AI] Gemini unavailable (reason=${reason}, status=${status || "none"}, model=${model || "none"})`
+      `[Subharti AI] Gemini unavailable (reason=${reason}, status=${status || "none"}, model=${model || "none"}${safeDetail ? `, detail=${safeDetail}` : ""})`
     );
   }
 }
@@ -221,13 +223,20 @@ async function callGeminiEndpoint(apiKey, model, payload) {
     });
 
     if (response.status === 429) {
-      return { ok: false, reason: "quota_exhausted", status: 429, model };
+      const errJson = await response.json().catch(() => null);
+      return { ok: false, reason: "quota_exhausted", status: 429, model, detail: errJson?.error?.message };
+    }
+    if (response.status === 401 || response.status === 403) {
+      const errJson = await response.json().catch(() => null);
+      return { ok: false, reason: "auth_error", status: response.status, model, detail: errJson?.error?.message };
     }
     if (response.status === 404 || response.status === 400) {
-      return { ok: false, reason: "model_unavailable", status: response.status, model };
+      const errJson = await response.json().catch(() => null);
+      return { ok: false, reason: "model_unavailable", status: response.status, model, detail: errJson?.error?.message };
     }
     if (!response.ok) {
-      return { ok: false, reason: "api_error", status: response.status, model };
+      const errJson = await response.json().catch(() => null);
+      return { ok: false, reason: "api_error", status: response.status, model, detail: errJson?.error?.message };
     }
 
     const data = await response.json();
@@ -259,7 +268,9 @@ export async function generateGeminiReply({
   question,
   history = [],
   relevantDocs = [],
-  language = "en"
+  language = "en",
+  intent = "general",
+  knownUserName = null
 }) {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   const configuredModel = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
@@ -278,7 +289,7 @@ export async function generateGeminiReply({
       ? relevantDocs
           .map((d, i) => `[Source ${i + 1}: ${d.title} (${d.source})]\n${d.content}`)
           .join("\n\n")
-      : "No specific college knowledge entry matched this message. If this is a greeting, small talk, or general educational question, respond naturally. If the user is asking for official Subharti Polytechnic data not present here, politely explain it needs official confirmation (+91 96390 10542 / Admissions Enquiry).";
+      : "No Subharti Polytechnic knowledge entry was needed or matched for this message.";
 
   const langHint =
     language === "hi"
@@ -287,21 +298,45 @@ export async function generateGeminiReply({
       ? "Reply in natural, friendly Hinglish (Hindi written in Latin/Roman script)."
       : "Reply in natural, warm, concise English.";
 
-  const safeHistory = Array.isArray(history)
+  // Bound conversation history: up to 8 recent turns and max 2800 total characters (strip injected turns)
+  const rawTurns = Array.isArray(history)
     ? history
-        .slice(-6)
-        .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string")
-        .map((m) => ({
-          role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: sanitizeUserText(m.text).slice(0, 350) }]
-        }))
+        .slice(-8)
+        .filter(
+          (m) =>
+            m &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.text === "string" &&
+            !detectPromptInjection(m.text)
+        )
     : [];
 
+  const safeHistory = [];
+  let charBudget = 2800;
+  for (let i = rawTurns.length - 1; i >= 0; i--) {
+    const clean = sanitizeUserText(rawTurns[i].text).slice(0, 500);
+    if (!clean) continue;
+    if (charBudget - clean.length < 0 && safeHistory.length > 0) break;
+    charBudget -= clean.length;
+    safeHistory.unshift({
+      role: rawTurns[i].role === "assistant" ? "model" : "user",
+      parts: [{ text: clean }]
+    });
+  }
+
+  const personalHint = knownUserName
+    ? `Known user name (from current session/chat): ${knownUserName}.`
+    : "User name is currently unknown. If asked 'What is my name?', say you don't know it yet and ask politely; never invent a name.";
+
   const userPrompt =
-    `Language instruction: ${langHint}\n\n` +
+    `Intent: ${intent}\n` +
+    `Language instruction: ${langHint}\n` +
+    `${personalHint}\n\n` +
     `Verified Subharti Polytechnic Knowledge Context:\n${knowledgeBlock}\n\n` +
     `User Message: ${question}\n\n` +
-    `Guidance: Keep greetings brief and natural. For general educational concepts, explain clearly with examples. ` +
+    `Guidance: Keep greetings brief and natural. For general knowledge, coding, and educational concepts, explain clearly with examples (use Markdown/code blocks when helpful). ` +
+    `For follow-ups like "Explain that again", refer to the conversation history above. ` +
+    `If the user asks about their current GPS/location or live real-time data (weather, time, news), never invent or guess; politely explain you don't have access to live/GPS data. ` +
     `For official Subharti Polytechnic facts (fees, seats, placements, faculty, dates), rely strictly on the Verified Context above and never invent figures.`;
 
   const payload = {
@@ -310,25 +345,32 @@ export async function generateGeminiReply({
     },
     contents: [...safeHistory, { role: "user", parts: [{ text: userPrompt }] }],
     generationConfig: {
-      temperature: 0.25,
-      maxOutputTokens: 450,
+      temperature: 0.3,
+      maxOutputTokens: 900,
       topP: 0.9
     }
   };
 
   let result = await callGeminiEndpoint(apiKey, configuredModel, payload);
 
-  // If configured model is unavailable/retired (404/400), verify supported free-tier Flash models once
+  // Bounded single retry for transient 503/500/network errors
+  if (!result.ok && (result.status === 503 || result.reason === "network_error")) {
+    await new Promise((r) => setTimeout(r, 350));
+    result = await callGeminiEndpoint(apiKey, configuredModel, payload);
+  }
+
+  // If configured model is unavailable/retired (404/400), try up to 3 verified supported Flash models
   if (!result.ok && result.reason === "model_unavailable") {
     const supported = await fetchSupportedFlashModels(apiKey);
-    const altModel = supported.find((m) => m !== configuredModel);
-    if (altModel) {
+    const candidates = supported.filter((m) => m !== configuredModel).slice(0, 3);
+    for (const altModel of candidates) {
       result = await callGeminiEndpoint(apiKey, altModel, payload);
+      if (result.ok || result.reason !== "model_unavailable") break;
     }
   }
 
   if (!result.ok) {
-    recordFailure(result.reason, result.status, result.model);
+    recordFailure(result.reason, result.status, result.model, result.detail);
   } else {
     lastGeminiFailure = null;
   }

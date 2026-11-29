@@ -22,11 +22,68 @@ import "./SubhartiAiWidget.css";
 const WELCOME_MSG = {
   id: "welcome",
   role: "assistant",
-  text: "Namaste! Welcome to Subharti Polytechnic. I am Subharti AI. How can I help you today?",
+  text: "Namaste! 😊 Main Subharti AI hoon. Kaise hain aap? Aaj main aapki kis tarah madad kar sakta hoon?",
   time: "",
   sources: [],
+  provider: "welcome",
   needsEscalation: false
 };
+
+function renderInlineFormatting(line, keyPrefix) {
+  const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={`${keyPrefix}-b-${idx}`}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return <code key={`${keyPrefix}-c-${idx}`} className="ai-inline-code">{part.slice(1, -1)}</code>;
+    }
+    return part;
+  });
+}
+
+function AiFormattedText({ text }) {
+  const segments = String(text || "").split(/(```[\s\S]*?```)/g);
+  return (
+    <div className="ai-rich-text">
+      {segments.map((seg, sIdx) => {
+        if (seg.startsWith("```") && seg.endsWith("```")) {
+          const inner = seg.slice(3, -3);
+          const firstNewline = inner.indexOf("\n");
+          const lang = firstNewline > -1 ? inner.slice(0, firstNewline).trim() : "";
+          const code = firstNewline > -1 ? inner.slice(firstNewline + 1) : inner;
+          return (
+            <div key={`code-${sIdx}`} className="ai-code-block">
+              <div className="ai-code-header">
+                <span>{lang || "code"}</span>
+                <button
+                  type="button"
+                  className="ai-code-copy"
+                  onClick={() => navigator.clipboard?.writeText(code)}
+                >
+                  Copy
+                </button>
+              </div>
+              <pre className="ai-code-pre"><code>{code}</code></pre>
+            </div>
+          );
+        }
+
+        const lines = seg.split("\n");
+        return (
+          <span key={`txt-${sIdx}`}>
+            {lines.map((line, lIdx) => (
+              <span key={`ln-${sIdx}-${lIdx}`} className="ai-text-line">
+                {renderInlineFormatting(line, `${sIdx}-${lIdx}`)}
+                {lIdx < lines.length - 1 && <br />}
+              </span>
+            ))}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 const QUICK_ACTIONS = [
   { label: "Explore Diploma Courses", query: "What diploma courses and branches are offered at Subharti Polytechnic?" },
@@ -79,7 +136,17 @@ export default function SubhartiAiWidget() {
 
   useEffect(() => {
     const syncUser = (e) => {
-      setCurrentUser(e?.detail !== undefined ? e.detail : authApi.getCurrentUser());
+      const nextUser = e?.detail !== undefined ? e.detail : authApi.getCurrentUser();
+      setCurrentUser((prev) => {
+        const prevId = prev?._id || prev?.id || null;
+        const nextId = nextUser?._id || nextUser?.id || null;
+        if (prevId !== nextId) {
+          setMessages([WELCOME_MSG]);
+          setErrorMsg("");
+          setLastFailedText("");
+        }
+        return nextUser;
+      });
     };
     window.addEventListener("collegeos:auth", syncUser);
     window.addEventListener("storage", syncUser);
@@ -126,7 +193,7 @@ export default function SubhartiAiWidget() {
     try {
       const history = nextMessages
         .filter((m) => m.id !== "welcome")
-        .slice(-6)
+        .slice(-8)
         .map((m) => ({ role: m.role, text: m.text }));
 
       const res = await aiApi.sendMessage({ message: text, history });
@@ -137,6 +204,7 @@ export default function SubhartiAiWidget() {
         role: "assistant",
         text: res.reply,
         time: formatTime(),
+        provider: res.provider || "knowledge_fallback",
         sources: Array.isArray(res.sources) ? res.sources : [],
         needsEscalation: Boolean(res.needsEscalation),
         feedback: null
@@ -396,7 +464,16 @@ export default function SubhartiAiWidget() {
                 {messages.map((m) => (
                   <div key={m.id} className={`ai-msg-row ${m.role}`}>
                     <div className={`ai-bubble ${m.role}`}>
-                      <div className="ai-bubble-text">{m.text}</div>
+                      <div className="ai-bubble-text">
+                        {m.role === "assistant" ? <AiFormattedText text={m.text} /> : m.text}
+                      </div>
+
+                      {m.role === "assistant" &&
+                        (m.provider === "knowledge_fallback" || m.provider === "quota_fallback") && (
+                          <div className="ai-fallback-note">
+                            {m.provider === "quota_fallback" ? "Quota Fallback Mode" : "Offline / Verified Fallback"}
+                          </div>
+                        )}
 
                       {m.role === "assistant" && m.sources?.length > 0 && (
                         <div className="ai-sources-row">
