@@ -9,6 +9,7 @@ import Profile from "./pages/Profile";
 import Dashboard from "./pages/Dashboard";
 import { authApi } from "./services/authApi";
 import { ToastProvider } from "./components/ui";
+import SubhartiAiWidget from "./components/ai/SubhartiAiWidget";
 
 /**
  * Hash-based router parser.
@@ -186,6 +187,9 @@ function App() {
       )}
 
       {route.view === "home" && <Home onNavigate={navigate} />}
+      {(route.view === "home" || route.view === "public-subpage" || route.view === "dashboard") && (
+        <SubhartiAiWidget />
+      )}
       </div>
     </ToastProvider>
   );

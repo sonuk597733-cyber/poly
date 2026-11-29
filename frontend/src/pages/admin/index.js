@@ -8,3 +8,4 @@ export { default as AdminReports } from "./AdminReports";
 export { default as AdminProfile } from "./AdminProfile";
 export { default as AdminNotices } from "./AdminNotices";
 export { default as AdminExams } from "./AdminExams";
+export { default as AdminAiManager } from "./AdminAiManager";

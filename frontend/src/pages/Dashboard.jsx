@@ -128,7 +128,8 @@ import {
   AdminReports,
   AdminProfile,
   AdminNotices,
-  AdminExams
+  AdminExams,
+  AdminAiManager
 } from "./admin";
 import "./Dashboard.css";
 
@@ -1232,6 +1233,11 @@ export default function Dashboard({
           {(activeTab === "audit" || activeTab === "security") && (
             <AdminAudit
               currentUser={currentUser}
+              showToast={showToast}
+            />
+          )}
+          {activeTab === "ai-assistant" && (
+            <AdminAiManager
               showToast={showToast}
             />
           )}

@@ -269,6 +269,7 @@ const ADMIN_NAV = [
     label: "System",
     items: [
       { id: "notices", label: "System Notifications", icon: Bell },
+      { id: "ai-assistant", label: "Subharti AI & Enquiries", icon: MessageSquare },
       { id: "audit", label: "Audit Logs", icon: Activity },
       { id: "integrations", label: "Integration Health", icon: Globe },
       { id: "files", label: "File & Media Management", icon: Database },

@@ -14,6 +14,7 @@ import noteRoutes from "./routes/noteRoutes.js";
 import assignmentRoutes from "./routes/assignmentRoutes.js";
 import timetableRoutes from "./routes/timetableRoutes.js";
 import attendanceRoutes from "./routes/attendanceRoutes.js";
+import aiRoutes from "./routes/aiRoutes.js";
 import { getDBStatus } from "./config/db.js";
 import { notFoundHandler, errorHandler } from "./middleware/errorMiddleware.js";
 import { ROOT_UPLOADS_DIR, BACKEND_UPLOADS_DIR } from "./utils/uploadPaths.js";
@@ -109,6 +110,7 @@ app.use("/api/notes", noteRoutes);
 app.use("/api/assignments", assignmentRoutes);
 app.use("/api/timetable", timetableRoutes);
 app.use("/api/attendance", attendanceRoutes);
+app.use("/api/ai", aiRoutes);
 
 // 8. 404 & Centralized Error Handlers
 app.use(notFoundHandler);
