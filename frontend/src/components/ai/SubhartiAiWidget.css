@@ -612,8 +612,14 @@
 
 @media (max-width: 768px) {
   .subharti-ai-root {
-    bottom: 76px;
-    right: 14px;
+    bottom: 86px;
+    right: 12px;
+  }
+
+  .ai-launcher-btn {
+    height: 42px;
+    padding: 0 14px 0 12px;
+    font-size: 12.5px;
   }
 
   .ai-chat-panel {

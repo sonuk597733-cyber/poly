@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import Navbar from "../components/Navbar";
 import "./Home.css";
+import "./HomeRedesign.css";
 import { assetUrl } from "../utils/assetUrl";
 import { useToast } from "../components/ui";
 
@@ -259,7 +260,7 @@ export const IMPACT_METRICS = [
 export const FACILITIES = [
   {
     title: "Advanced Engineering Laboratories",
-    key: "lab",
+    key: "labEce",
     icon: FlaskConical,
     spec: "50+ Industry Testbenches",
     tag: "High Precision",
@@ -275,7 +276,7 @@ export const FACILITIES = [
   },
   {
     title: "Engineering Workshops",
-    key: "workshop",
+    key: "labMech",
     icon: Wrench,
     spec: "Industrial Foundry & Machine Bay",
     tag: "Hands-on Mastery",
@@ -299,7 +300,7 @@ export const FACILITIES = [
   },
   {
     title: "Student Innovation Incubator",
-    key: "events",
+    key: "labCs",
     icon: Sparkles,
     spec: "24/7 Co-Working & Maker Space",
     tag: "Startup Hub",
@@ -1511,7 +1512,7 @@ export default function Home({ onNavigate }) {
     if (typeof window === "undefined") return;
 
     const revealAll = () => {
-      document.querySelectorAll(".poly-reveal, .poly-reveal-stagger, .poly-reveal-scale").forEach((el) => {
+      document.querySelectorAll(".poly-reveal, .poly-reveal-stagger, .poly-reveal-scale, .apple-clip-reveal").forEach((el) => {
         el.classList.add("is-revealed");
       });
     };
@@ -1533,7 +1534,7 @@ export default function Home({ onNavigate }) {
       { rootMargin: "60px 0px 60px 0px", threshold: 0.01 }
     );
 
-    const elements = document.querySelectorAll(".poly-reveal, .poly-reveal-stagger, .poly-reveal-scale");
+    const elements = document.querySelectorAll(".poly-reveal, .poly-reveal-stagger, .poly-reveal-scale, .apple-clip-reveal");
     elements.forEach((el) => {
       const rect = el.getBoundingClientRect();
       if (rect.top < window.innerHeight && rect.bottom > 0) {
@@ -1545,6 +1546,29 @@ export default function Home({ onNavigate }) {
 
     return () => observer.disconnect();
   }, [ready]);
+
+  // Smooth GPU-composited scroll parallax for hero & storytelling sections
+  useEffect(() => {
+    if (typeof window === "undefined" || reduced()) return;
+    let rafId = 0;
+    const updateScrollVars = () => {
+      rafId = 0;
+      const y = window.scrollY || 0;
+      const heroProgress = Math.min(1, Math.max(0, y / Math.max(500, window.innerHeight)));
+      if (rootRef.current) {
+        rootRef.current.style.setProperty("--hero-scroll", heroProgress.toFixed(4));
+      }
+    };
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(updateScrollVars);
+    };
+    updateScrollVars();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   // Auto Slideshow: Hero
   useEffect(() => {
@@ -1711,45 +1735,40 @@ export default function Home({ onNavigate }) {
       <Navbar onNavigate={onNavigate} />
 
       {/* ====================================================================
-          1. CINEMATIC HERO SECTION (Authentic Engineering University Composition)
+          1. APPLE-STYLE SINGLE-FRAME BRIGHT DAYLIGHT HERO
           ==================================================================== */}
-      <header id="home" className="hero-cinematic-section" onMouseEnter={() => setPauseHero(true)} onMouseLeave={() => setPauseHero(false)}>
-        {/* Dynamic Ambient Glowing Orbs */}
-        <div className="hero-ambient-orb-1" aria-hidden="true" />
-        <div className="hero-ambient-orb-2" aria-hidden="true" />
-
-        {/* Background Panoramic Campus Imagery with Ambient Vignette Overlay */}
-        <div className="hero-background-carousel">
-          <div className="hero-slide-layer active">
-            <Img src={assetUrl("/subharti-polytechnic-main-building.jpg")} alt="Subharti Polytechnic College Main Academic Building" className="hero-backdrop-img" />
-            <div className="hero-backdrop-gradient" />
-          </div>
-        </div>
-
-        <div className="home-content-wrapper">
-          <div className="hero-editorial-grid">
-            {/* Left Narrative Column */}
+      <header id="home" className="hero-cinematic-section hero-apple-singleframe" onMouseEnter={() => setPauseHero(true)} onMouseLeave={() => setPauseHero(false)}>
+        <div className="hero-apple-ambient-glow" aria-hidden="true" />
+        <div className="home-content-wrapper hero-apple-container">
+          <div className="hero-apple-split">
+            {/* Left Editorial Column */}
             <div className="hero-copy-column">
-              <div className="hero-eyebrow-pill">
+              <div className="hero-eyebrow-pill apple-pill-light">
                 <span className="live-radar-dot" />
-                <span className="eyebrow-motto">• LEARN • GROW • BUILD YOUR FUTURE</span>
+                <span className="eyebrow-motto">ADMISSIONS 2026–27 OPEN • AICTE &amp; BTE UP APPROVED</span>
               </div>
 
-              <h1 className="hero-massive-headline">
-                Your Dream Education Starts
+              <h1 className="hero-massive-headline apple-display-title" aria-label="Build Your Future. Engineer Your Legacy.">
+                <span className="apple-word-mask"><span className="apple-word" style={{ "--wi": 0 }}>Build</span></span>{" "}
+                <span className="apple-word-mask"><span className="apple-word" style={{ "--wi": 1 }}>Your</span></span>{" "}
+                <span className="apple-word-mask"><span className="apple-word" style={{ "--wi": 2 }}>Future.</span></span>
                 <br />
-                <span className="headline-hero-accent">Here</span>
+                <span className="apple-word-mask"><span className="apple-word" style={{ "--wi": 3 }}>Engineer</span></span>{" "}
+                <span className="apple-word-mask"><span className="apple-word" style={{ "--wi": 4 }}>Your</span></span>{" "}
+                <span className="apple-word-mask">
+                  <span className="apple-word headline-hero-accent" style={{ "--wi": 5 }}>Legacy.</span>
+                </span>
               </h1>
 
-              <p className="hero-editorial-sub">
-                Subharti Polytechnic provides world-class technical education, modern laboratory environments, and a supportive academic community to help you achieve your goals.
+              <p className="hero-editorial-sub apple-lead-copy">
+                Discover hands-on engineering education, industry-focused diploma programs and a campus designed to turn ambition into achievement.
               </p>
 
-              {/* Action Buttons */}
-              <div className="hero-cta-buttons-row">
+              {/* Clean Pill Action Row */}
+              <div className="hero-cta-buttons-row apple-cta-row">
                 <button
                   type="button"
-                  className="btn-primary-emerald"
+                  className="btn-primary-emerald apple-btn-primary"
                   onClick={() => scrollTo("departments")}
                 >
                   <span>Explore Programs</span>
@@ -1758,133 +1777,111 @@ export default function Home({ onNavigate }) {
 
                 <button
                   type="button"
-                  className="btn-secondary-outline"
-                  onClick={() => setTourOpen(true)}
+                  className="btn-secondary-outline apple-btn-secondary"
+                  onClick={() => scrollTo("facilities")}
                 >
-                  <Play size={15} className="fill-emerald" />
-                  <span>Watch Campus Tour</span>
+                  <Compass size={16} className="text-royal" />
+                  <span>Discover Our Campus</span>
                 </button>
               </div>
 
-              {/* Trust Indicators */}
-              <div className="hero-accreditations-strip">
+              {/* Crisp Accreditation Strip */}
+              <div className="hero-accreditations-strip apple-accred-strip">
                 <div className="accred-item">
-                  <ShieldCheck size={20} className="accred-icon text-emerald" />
+                  <ShieldCheck size={17} className="text-emerald" />
                   <div>
-                    <strong>AICTE &amp; BTE UP Approved</strong>
-                    <small>Govt. of UP Code: 2026</small>
+                    <strong>AICTE &amp; BTE UP</strong>
+                    <small>Govt. Code: 2026</small>
                   </div>
                 </div>
                 <div className="accred-sep" />
                 <div className="accred-item">
-                  <Award size={20} className="accred-icon text-amber" />
+                  <Award size={17} className="text-amber" />
                   <div>
-                    <strong>5 Core Diploma Branches</strong>
-                    <small>3-Year Regular &amp; Lateral Entry</small>
+                    <strong>5 Core Branches</strong>
+                    <small>Regular &amp; Lateral</small>
                   </div>
                 </div>
                 <div className="accred-sep" />
                 <div className="accred-item">
-                  <Wrench size={20} className="accred-icon text-emerald" />
+                  <Wrench size={17} className="text-royal" />
                   <div>
-                    <strong>100% Practical Labs</strong>
-                    <small>Heavy CNC &amp; Automation Bays</small>
+                    <strong>50+ Practical Labs</strong>
+                    <small>AI, CNC &amp; EV Bays</small>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Right Hero Engineering Visual Showcase & Floating Badges */}
-            <div className="hero-visual-column">
-              <div className="hero-showcase-frame">
-                {/* Main Card: Authentic College Building Showcase */}
-                <div className="hero-main-showcase-card">
+            {/* Right Beveled Apple Campus Showcase Frame */}
+            <div className="hero-apple-visual">
+              <div className="hero-apple-bevel-frame">
+                <div className="hero-apple-media-frame apple-clip-reveal is-revealed">
                   <Img
                     src={assetUrl("/subharti-polytechnic-main-building.jpg")}
                     alt="Subharti Polytechnic College Main Academic Building"
-                    className="hero-engineering-photo"
+                    className="hero-apple-campus-img"
                   />
-                  <div className="showcase-glass-footer">
-                    <div className="showcase-emblem-row">
+                  <div className="hero-apple-caption-bar">
+                    <div className="apple-caption-brand">
                       <img
-                        src={assetUrl("/svsu-logo-whiten.webp")}
-                        alt="SVSU Emblem"
+                        src={assetUrl("/svsu-seal-official.png")}
+                        alt="SVSU Official Seal"
                         className="showcase-crest-mini"
                       />
                       <div>
-                        <strong className="showcase-card-title">Subharti Polytechnic College</strong>
-                        <span className="showcase-card-sub">Main Academic Campus • SVSU Meerut</span>
+                        <strong>Subharti Polytechnic College</strong>
+                        <span>SVSU Knowledge City • NH-58 Meerut</span>
                       </div>
                     </div>
+                    <span className="apple-estd-chip">Estd. 2008</span>
                   </div>
                 </div>
 
-                {/* Floating Badge 1: More Than Just Education (Reference Match) */}
-                <div className="hero-floating-badge badge-top-ranked card-float">
-                  <div className="badge-crest-thumb">
-                    <Sparkles size={18} className="text-emerald" />
+                {/* Tactile Floating Lab Preview Pill */}
+                <div className="apple-floating-labs-pill">
+                  <div className="floating-labs-thumbs">
+                    <img src={assetUrl("/branch-cse.jpg")} alt="CSE Lab" />
+                    <img src={assetUrl("/branch-mech.jpg")} alt="Mechanical Workshop" />
+                    <img src={assetUrl("/branch-ece.jpg")} alt="ECE Lab" />
                   </div>
                   <div>
-                    <strong>More Than Just Education</strong>
-                    <small>AICTE Approved • SVSU Constituent</small>
-                  </div>
-                </div>
-
-                {/* Floating Badge 2: Practical Engineering */}
-                <div className="hero-floating-badge badge-collegeos card-float">
-                  <div className="badge-crest-thumb pulse">
-                    <Trophy size={18} className="text-amber" />
-                  </div>
-                  <div>
-                    <strong>SVSU Constituent</strong>
-                    <small>Est. 2008 • Meerut Campus</small>
-                  </div>
-                </div>
-
-                {/* Floating Badge 3: Career & Training Cell */}
-                <div className="hero-floating-badge badge-recruiters card-float">
-                  <div className="badge-crest-thumb">
-                    <Building2 size={18} className="text-emerald" />
-                  </div>
-                  <div>
-                    <strong>Dedicated T&amp;P Cell</strong>
-                    <small>Pan-India Campus Drives</small>
+                    <strong>100% Hands-On Labs</strong>
+                    <small>5 Engineering Departments</small>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* ====================================================================
-              HERO METRIC COUNTER STRIP (Generous Breathing Space)
-              ==================================================================== */}
-          <div className="hero-intersect-stats-card poly-reveal" ref={statsRef}>
+          {/* Minimalist Apple-Style 4-Column Metric Strip (Inside First Frame) */}
+          <div className="hero-intersect-stats-card apple-metrics-band poly-reveal is-revealed" ref={statsRef}>
             <div className="intersect-stats-grid">
               <div className="intersect-stat-item">
                 <div className="stat-icon-circle green">
-                  <Trophy size={22} className="text-emerald" />
+                  <ShieldCheck size={19} className="text-emerald" />
                 </div>
                 <div className="stat-meta-stack">
-                  <span className="stat-value">Top Ranked</span>
-                  <strong className="stat-main-label">University Polytechnic</strong>
-                  <small className="stat-sub-label">#1 in Western UP &amp; Delhi-NCR</small>
+                  <span className="stat-value">Est. 2008</span>
+                  <strong className="stat-main-label">SVSU Constituent</strong>
+                  <small className="stat-sub-label">AICTE Approved • Meerut</small>
                 </div>
               </div>
 
               <div className="intersect-stat-item">
                 <div className="stat-icon-circle blue">
-                  <BookOpen size={22} className="text-royal" />
+                  <BookOpen size={19} className="text-royal" />
                 </div>
                 <div className="stat-meta-stack">
                   <span className="stat-value">{useCountUp(50, statsSeen)}+</span>
                   <strong className="stat-main-label">Academic Programs &amp; Labs</strong>
-                  <small className="stat-sub-label">AICTE Approved Engineering Courses</small>
+                  <small className="stat-sub-label">AICTE Approved Courses</small>
                 </div>
               </div>
 
               <div className="intersect-stat-item">
                 <div className="stat-icon-circle purple">
-                  <Users size={22} className="text-purple" />
+                  <Users size={19} className="text-purple" />
                 </div>
                 <div className="stat-meta-stack">
                   <span className="stat-value">{useCountUp(10000, statsSeen)}+</span>
@@ -1895,12 +1892,12 @@ export default function Home({ onNavigate }) {
 
               <div className="intersect-stat-item">
                 <div className="stat-icon-circle amber">
-                  <TrendingUp size={22} className="text-amber" />
+                  <TrendingUp size={19} className="text-amber" />
                 </div>
                 <div className="stat-meta-stack">
                   <span className="stat-value">{useCountUp(95, statsSeen)}%</span>
                   <strong className="stat-main-label">Graduate Employment Rate</strong>
-                  <small className="stat-sub-label">Over 120+ Corporate Recruiters</small>
+                  <small className="stat-sub-label">120+ Corporate Recruiters</small>
                 </div>
               </div>
             </div>
@@ -1914,9 +1911,9 @@ export default function Home({ onNavigate }) {
       <section id="about" className="institutional-about-section">
         <div className="home-content-wrapper">
           <div className="about-split-showcase">
-            {/* Left Campus Visual Showcase */}
+            {/* Left Campus Visual Showcase (Sticky Storytelling Frame) */}
             <div className="about-visual-column poly-reveal">
-              <div className="about-large-photo-box">
+              <div className="about-large-photo-box apple-clip-reveal">
                 <Img src={IMG.aboutCampus} alt="Subharti Polytechnic College Main Academic Building" className="about-primary-img" />
                 <div className="about-photo-gradient-overlay" />
                 <div className="about-floating-experience-pill card-float">
@@ -2240,8 +2237,8 @@ export default function Home({ onNavigate }) {
             ))}
           </div>
 
-          {/* Asymmetric Image Grid */}
-          <div className="gallery-masonry-grid">
+          {/* Asymmetric Image Grid (Horizontal Snap Strip on Desktop/Mobile) */}
+          <div className="gallery-masonry-grid gallery-horizontal-track">
             {filteredGallery.map((photo, i) => (
               <div
                 key={photo.id}
